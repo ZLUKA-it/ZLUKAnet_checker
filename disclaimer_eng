@@ -1,0 +1,16 @@
+# LEGAL DISCLAIMER
+
+**1. Purpose of the Software.** The software is intended for network connectivity diagnostics, checking the availability of network hosts, and retrieving publicly available IP address information.
+
+**2. Lawful Use.** The software is intended for lawful use. The user is solely responsible for complying with applicable laws and obtaining any necessary permissions when performing network checks.
+
+**3. Accuracy of Information.** The information provided is for informational purposes only. IP geolocation is approximate. Test results may be inaccurate, incomplete, or temporarily unavailable.
+
+**4. Disclaimer of Warranties.** The software is provided "AS IS", without warranties of uninterrupted operation, accuracy of results, or fitness for a particular purpose, to the maximum extent permitted by applicable law.
+
+**5. Limitation of Liability.** The developer shall not be liable for consequences arising from the use of the software to the extent permitted by applicable law. Nothing in this provision excludes liability that cannot be limited or excluded by law.
+
+**6. Third-Party Services.** The software uses the third-party service IPinfo to retrieve IP address information. When making such requests, the third-party service may receive technical information, including the user's IP address. The processing of such information is governed by the third-party service's privacy policy.
+
+**Project Author:** ZLUKA  
+**License:** GNU General Public License v3.0
