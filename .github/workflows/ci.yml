@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-15]
+        python: ["3.9", "3.12"]
+        exclude:
+          - os: macos-15
+            python: "3.9"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: installer syntax
+        if: runner.os == 'Linux'
+        run: sh -n scripts/install.sh
+
+      - name: tests
+        run: python -m unittest discover -s tests -v
+
+      - name: smoke
+        run: python -m netcheck --version

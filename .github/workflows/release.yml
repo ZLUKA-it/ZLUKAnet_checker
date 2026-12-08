@@ -1,0 +1,167 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: tests
+        run: python -m unittest discover -s tests -v
+
+  wheel:
+    needs: test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: check tag matches package version
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+
+          sys.path.insert(0, ".")
+          from netcheck import __version__
+
+          tag = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          if tag != __version__:
+              sys.exit("tag %s does not match package version %s" % (tag, __version__))
+          PY
+
+      - name: build wheel
+        run: |
+          python -m pip install --upgrade build
+          python -m build --wheel --outdir dist
+          printf '%s\n' "${GITHUB_REF_NAME#v}" > dist/version.txt
+
+      - name: install wheel
+        run: |
+          python -m pip install --force-reinstall --no-deps dist/*.whl
+          netcheck --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: dist/*
+
+  binary:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: windows-x64
+            arch: x64
+            python: "3.12"
+          - runner: windows-2022
+            target: windows-x86
+            arch: x86
+            python: "3.12"
+          - runner: ubuntu-22.04
+            target: linux-x64
+            arch: x64
+            python: "3.12"
+          - runner: ubuntu-22.04-arm
+            target: linux-arm64
+            arch: arm64
+            python: "3.12"
+          - runner: macos-15-intel
+            target: macos-x64
+            arch: x64
+            python: "3.12"
+          - runner: macos-15
+            target: macos-arm64
+            arch: arm64
+            python: "3.12"
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.arch }}
+
+      - name: install pyinstaller
+        run: python -m pip install --upgrade pyinstaller
+
+      - name: build
+        run: python -m PyInstaller --onefile --console --clean --noconfirm --name netcheck --paths . netcheck/__main__.py
+
+      - name: smoke (unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./dist/netcheck --version
+
+      - name: smoke (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./dist/netcheck.exe --version
+
+      - name: package (unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          tar -C dist -czf "dist/netcheck-${VERSION}-${{ matrix.target }}.tar.gz" netcheck
+
+      - name: package (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v',''
+          Compress-Archive -Path dist/netcheck.exe -DestinationPath "dist/netcheck-$version-${{ matrix.target }}.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Windows'
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [wheel, binary]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: checksums
+        run: |
+          cd dist
+          ls -la
+          find . -maxdepth 1 -type f ! -name 'version.txt' ! -name 'SHA256SUMS' -printf '%f\n' \
+            | sort \
+            | xargs -r sha256sum > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
