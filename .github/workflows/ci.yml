@@ -17,7 +17,12 @@ jobs:
             python: "3.9"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - name: checkout
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --quiet --depth 1 origin "${GITHUB_REF}"
+          git checkout --quiet --detach FETCH_HEAD
 
       - uses: actions/setup-python@v5
         with:

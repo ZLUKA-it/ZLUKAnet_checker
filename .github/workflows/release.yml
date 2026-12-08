@@ -11,7 +11,12 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - name: checkout
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --quiet --depth 1 origin "${GITHUB_REF}"
+          git checkout --quiet --detach FETCH_HEAD
 
       - uses: actions/setup-python@v5
         with:
@@ -24,7 +29,12 @@ jobs:
     needs: test
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - name: checkout
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --quiet --depth 1 origin "${GITHUB_REF}"
+          git checkout --quiet --detach FETCH_HEAD
 
       - uses: actions/setup-python@v5
         with:
@@ -92,7 +102,12 @@ jobs:
             python: "3.12"
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - name: checkout
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --quiet --depth 1 origin "${GITHUB_REF}"
+          git checkout --quiet --detach FETCH_HEAD
 
       - uses: actions/setup-python@v5
         with:
