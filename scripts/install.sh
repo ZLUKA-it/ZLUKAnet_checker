@@ -67,6 +67,13 @@ install_binary() {
     esac
 }
 
+has_asset() {
+    name=$1
+    sums="$TMP_DIR/SHA256SUMS"
+    [ -f "$sums" ] || download "$BASE_URL/SHA256SUMS" "$sums"
+    awk -v f="$name" '$2 == f || $2 == "./" f { found = 1 } END { exit !found }' "$sums"
+}
+
 install_python() {
     if ! command -v python3 >/dev/null 2>&1; then
         if is_termux; then
@@ -125,11 +132,16 @@ main() {
     fi
 
     if asset=$(detect_asset); then
-        install_binary "$asset"
-        return 0
+        if has_asset "$asset"; then
+            install_binary "$asset"
+            return 0
+        fi
+        log "сборки $asset в релизе нет"
+    else
+        log "готового пакета для $(uname -s)/$(uname -m) нет"
     fi
 
-    log "готового пакета для $(uname -s)/$(uname -m) нет: установка через Python"
+    log "установка через Python"
     install_python
 }
 

@@ -96,11 +96,13 @@ jobs:
             target: macos-x64
             arch: x64
             python: "3.12"
-          - runner: macos-14
+          - runner: macos-15
             target: macos-arm64
             arch: arm64
             python: "3.12"
+            optional: true
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.optional || false }}
     steps:
       - name: checkout
         shell: bash
