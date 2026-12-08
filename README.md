@@ -17,7 +17,7 @@
 Откройте от имени администратора **Терминал** или **Windows PowerShell**. Вставьте:
 
 ```powershell
-irm https://raw.githubusercontent.com/ZLUKA-it/ZLUKAnet_checker/main/scripts/install.ps1 | iex
+irm https://get.zluka.store/install.ps1 | iex
 ```
 
 ### Linux и macOS
@@ -25,7 +25,7 @@ irm https://raw.githubusercontent.com/ZLUKA-it/ZLUKAnet_checker/main/scripts/ins
 Откройте терминал и вставьте:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ZLUKA-it/ZLUKAnet_checker/main/scripts/install.sh | sh
+curl -fsSL https://get.zluka.store/install.sh | sh
 ```
 
 ### Что произойдёт дальше
@@ -162,7 +162,7 @@ netcheck versions
 Windows, в PowerShell:
 
 ```powershell
-$s = irm https://raw.githubusercontent.com/ZLUKA-it/ZLUKAnet_checker/main/scripts/install.ps1
+$s = irm https://get.zluka.store/install.ps1
 & ([scriptblock]::Create($s)) -Uninstall
 ```
 
