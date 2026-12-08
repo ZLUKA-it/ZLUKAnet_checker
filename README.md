@@ -63,13 +63,21 @@ IPv4: 203.0.113.10
   ASN: AS64500
   организация: Example
   страна: DE
-  город: Frankfurt
+  регион: Hesse
+  город: Frankfurt am Main
+  часовой пояс: Europe/Berlin
+  почтовый индекс: 60313
+  координаты: 50.1109,8.6821
 
 IPv6: 2001:db8::1
   ASN: AS64500
   организация: Example
   страна: DE
-  город: Frankfurt
+  регион: Hesse
+  город: Frankfurt am Main
+  часовой пояс: Europe/Berlin
+  почтовый индекс: 60313
+  координаты: 50.1109,8.6821
 
 HTTPS:
   IPv4 (ipinfo.io): доступен, 598 ms
