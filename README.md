@@ -177,5 +177,3 @@ rm -f ~/.local/bin/netcheck
 ## Лицензия
 
 GPL-3.0. Полный текст в файле `LICENSE`.
-
-Технические подробности для разработчиков: [docs/development.md](docs/development.md).
