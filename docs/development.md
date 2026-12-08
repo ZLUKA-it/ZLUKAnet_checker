@@ -26,12 +26,23 @@ python -m unittest discover -s tests -v
 
 ```sh
 python -m pip install pyinstaller
-python -m PyInstaller --onefile --console --clean --noconfirm --name netcheck --paths . netcheck/__main__.py
+python scripts/make_version_info.py build/version_info.txt
+python -m PyInstaller --onefile --console --clean --noconfirm --noupx \
+    --name netcheck --paths . --version-file build/version_info.txt netcheck/__main__.py
 ```
 
 Результат: `dist/netcheck.exe` (Windows) или `dist/netcheck` (Linux, macOS).
 `--paths .` нужен потому, что точка входа `netcheck/__main__.py` импортирует
 пакет по абсолютному имени.
+
+На Windows в файл встраивается ресурс версии (компания, продукт, версия,
+имя файла). Его готовит `scripts/make_version_info.py`, беря номер из
+`netcheck/__init__.py`. У файла без таких данных нет репутации, и эвристики
+антивирусов относятся к нему настороженно. `--version-file` принимается
+только на Windows, поэтому в Actions шаг выполняется под условием.
+
+`--noupx` отключает упаковщик UPX: сжатые им исполняемые файлы антивирусы
+проверяют строже.
 
 PyInstaller не умеет кросс-компиляцию: на Windows получается только Windows-файл.
 Поэтому сборка под каждую систему идёт на своей машине, в GitHub Actions.

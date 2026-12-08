@@ -120,7 +120,14 @@ jobs:
         run: python -m pip install --upgrade pyinstaller
 
       - name: build
-        run: python -m PyInstaller --onefile --console --clean --noconfirm --name netcheck --paths . netcheck/__main__.py
+        shell: bash
+        run: |
+          args=(--onefile --console --clean --noconfirm --noupx --name netcheck --paths .)
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            python scripts/make_version_info.py build/version_info.txt
+            args+=(--version-file "$PWD/build/version_info.txt")
+          fi
+          python -m PyInstaller "${args[@]}" netcheck/__main__.py
 
       - name: smoke (unix)
         if: runner.os != 'Windows'
