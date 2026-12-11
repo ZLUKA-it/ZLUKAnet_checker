@@ -133,9 +133,13 @@ try {
         if (Remove-FromUserPath $previousDir) {
             Write-Log "Каталог убран из PATH: $previousDir"
         }
-        $left = @(Get-ChildItem -Path $previousDir -Force -ErrorAction SilentlyContinue)
-        if ($left.Count -eq 0 -and (Test-Path $previousDir)) {
-            Remove-Item -Path $previousDir -Force
+        if (Test-Path $previousDir) {
+            $foreign = @(Get-ChildItem -Path $previousDir -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -ne "netcheck.exe" -and $_.Name -notlike "netcheck.exe.old-*" })
+            if ($foreign.Count -eq 0) {
+                Remove-Item -Path $previousDir -Recurse -Force
+                Write-Log "Старый каталог удалён: $previousDir"
+            }
         }
     }
 
