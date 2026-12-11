@@ -34,7 +34,7 @@ class VersionInfoTests(unittest.TestCase):
 
     def test_metadata_is_present(self):
         text = self.module.build_text("0.1.0")
-        self.assertIn("'ProductName', 'ZLUKAnet Checker'", text)
+        self.assertIn("'ProductName', 'NetChecker'", text)
         self.assertIn("'OriginalFilename', 'netcheck.exe'", text)
         self.assertIn("'CompanyName', 'ZLUKA'", text)
 

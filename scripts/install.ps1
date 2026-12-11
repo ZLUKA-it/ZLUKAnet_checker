@@ -15,7 +15,7 @@ if (-not $BaseUrl) {
 
 if (-not $InstallDir) {
     if ($env:ZC_PREFIX) { $InstallDir = $env:ZC_PREFIX }
-    else { $InstallDir = Join-Path $env:LOCALAPPDATA "ZLUKAnet" }
+    else { $InstallDir = Join-Path $env:LOCALAPPDATA "netcheck" }
 }
 
 $exePath = Join-Path $InstallDir "netcheck.exe"
@@ -80,7 +80,7 @@ try {
         throw "Не удалось определить версию"
     }
 
-    Write-Log "ZLUKAnet Checker $Version"
+    Write-Log "ZLUKA NetChecker $Version"
 
     $rawArch = $env:PROCESSOR_ARCHITECTURE
     if ($env:PROCESSOR_ARCHITEW6432) { $rawArch = $env:PROCESSOR_ARCHITEW6432 }
@@ -126,6 +126,17 @@ try {
     if ($added) {
         $env:Path = "$env:Path;$InstallDir"
         Write-Log "Каталог добавлен в PATH: $InstallDir"
+    }
+
+    $previousDir = Join-Path $env:LOCALAPPDATA "ZLUKAnet"
+    if ($previousDir -ne $InstallDir) {
+        if (Remove-FromUserPath $previousDir) {
+            Write-Log "Каталог убран из PATH: $previousDir"
+        }
+        $left = @(Get-ChildItem -Path $previousDir -Force -ErrorAction SilentlyContinue)
+        if ($left.Count -eq 0 -and (Test-Path $previousDir)) {
+            Remove-Item -Path $previousDir -Force
+        }
     }
 
     Write-Log "установлено: $exePath"

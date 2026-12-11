@@ -123,7 +123,7 @@ main() {
     fi
     [ -n "$version" ] || die "не удалось определить версию"
 
-    log "ZLUKAnet Checker $version"
+    log "ZLUKA NetChecker $version"
 
     if is_termux; then
         log "обнаружен Termux: установка через Python"

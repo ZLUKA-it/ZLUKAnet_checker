@@ -37,7 +37,7 @@ def render_text(report: Report, show_geo: bool = True, stream: Optional[TextIO] 
     out = stream or sys.stdout
     write = out.write
 
-    write("ZLUKAnet Checker %s (%s)\n\n" % (__version__, platforms.display_name()))
+    write("ZLUKA NetChecker %s (%s)\n\n" % (__version__, platforms.display_name()))
 
     if show_geo:
         for family in report.families:

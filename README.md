@@ -57,7 +57,7 @@ netcheck
 Вы увидите вывод в похожем формате:
 
 ```
-ZLUKAnet Checker 0.1.0 (Windows)
+ZLUKA NetChecker 0.1.0 (Windows)
 
 IPv4: 203.0.113.10
   ASN: AS64500

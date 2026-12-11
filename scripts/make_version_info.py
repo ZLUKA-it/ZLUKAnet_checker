@@ -28,12 +28,12 @@ TEMPLATE = """VSVersionInfo(
         '040904B0',
         [
           StringStruct('CompanyName', 'ZLUKA'),
-          StringStruct('FileDescription', 'ZLUKAnet Checker - internet and public IP diagnostics'),
+          StringStruct('FileDescription', 'NetChecker'),
           StringStruct('FileVersion', '{version}'),
           StringStruct('InternalName', 'netcheck'),
           StringStruct('LegalCopyright', 'GPL-3.0'),
           StringStruct('OriginalFilename', 'netcheck.exe'),
-          StringStruct('ProductName', 'ZLUKAnet Checker'),
+          StringStruct('ProductName', 'NetChecker'),
           StringStruct('ProductVersion', '{version}')
         ]
       )
