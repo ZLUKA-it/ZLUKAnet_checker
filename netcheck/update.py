@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from . import __version__, platforms
+from .i18n import t
+from .models import SCHEMA_VERSION
 
 DEFAULT_REPOSITORY = "ZLUKA-it/ZLUKAnet_checker"
 DEFAULT_API_BASE = "https://api.github.com"
@@ -85,6 +87,7 @@ class UpdateResult:
 
     def as_dict(self) -> Dict[str, Any]:
         payload: Dict[str, Any] = {
+            "schema": SCHEMA_VERSION,
             "current": self.current,
             "target": self.target,
             "status": self.status,
@@ -159,7 +162,7 @@ def host_of(url: str) -> str:
 
 def describe_http_error(url: str, exc: urllib.error.HTTPError) -> str:
     if exc.code == 404:
-        return "не найдено: %s" % url
+        return t("upd.not_found", url=url)
 
     if exc.code in (403, 429):
         headers = exc.headers or {}
@@ -171,13 +174,13 @@ def describe_http_error(url: str, exc: urllib.error.HTTPError) -> str:
             except (TypeError, ValueError):
                 moment = ""
             if moment:
-                return "исчерпан лимит запросов GitHub API, повторите после %s" % moment
-        return "GitHub отклонил запрос (HTTP %d): %s" % (exc.code, url)
+                return t("upd.rate_limit", moment=moment)
+        return t("upd.github_rejected", code=exc.code, url=url)
 
-    return "HTTP %d: %s" % (exc.code, url)
+    return t("upd.http_status", code=exc.code, url=url)
 
 
-def open_url(url: str, timeout: float) -> Any:
+def open_url(url: str, timeout: float, use_proxy: bool = True) -> Any:
     request = urllib.request.Request(
         url,
         headers={
@@ -187,29 +190,32 @@ def open_url(url: str, timeout: float) -> Any:
     )
 
     try:
-        return urllib.request.urlopen(request, timeout=timeout)
+        if use_proxy:
+            return urllib.request.urlopen(request, timeout=timeout)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return opener.open(request, timeout=timeout)
     except urllib.error.HTTPError as exc:
         raise NetworkError(describe_http_error(url, exc)) from exc
     except urllib.error.URLError as exc:
         reason = exc.reason
         if isinstance(reason, (socket.timeout, TimeoutError)):
-            raise NetworkError("таймаут при обращении к %s" % host_of(url)) from exc
-        raise NetworkError("нет связи с %s: %s" % (host_of(url), reason)) from exc
+            raise NetworkError(t("upd.timeout", host=host_of(url))) from exc
+        raise NetworkError(t("upd.no_connection", host=host_of(url), reason=reason)) from exc
     except (socket.timeout, TimeoutError) as exc:
-        raise NetworkError("таймаут при обращении к %s" % host_of(url)) from exc
+        raise NetworkError(t("upd.timeout", host=host_of(url))) from exc
 
 
-def fetch_text(url: str, timeout: float = API_TIMEOUT) -> str:
-    with open_url(url, timeout) as response:
+def fetch_text(url: str, timeout: float = API_TIMEOUT, use_proxy: bool = True) -> str:
+    with open_url(url, timeout, use_proxy=use_proxy) as response:
         return response.read().decode("utf-8", "replace")
 
 
-def fetch_json(url: str, timeout: float = API_TIMEOUT) -> Any:
-    raw = fetch_text(url, timeout)
+def fetch_json(url: str, timeout: float = API_TIMEOUT, use_proxy: bool = True) -> Any:
+    raw = fetch_text(url, timeout, use_proxy=use_proxy)
     try:
         return json.loads(raw)
     except ValueError as exc:
-        raise NetworkError("некорректный ответ %s" % host_of(url)) from exc
+        raise NetworkError(t("upd.invalid_json", host=host_of(url))) from exc
 
 
 def releases_url(limit: int) -> str:
@@ -227,11 +233,13 @@ def release_url(release: Release, name: str) -> str:
     )
 
 
-def list_releases(include_prerelease: bool = False, limit: int = 30) -> List[Release]:
-    payload = fetch_json(releases_url(limit))
+def list_releases(
+    include_prerelease: bool = False, limit: int = 30, use_proxy: bool = True
+) -> List[Release]:
+    payload = fetch_json(releases_url(limit), use_proxy=use_proxy)
 
     if not isinstance(payload, list):
-        raise NetworkError("неожиданный ответ GitHub API: ожидался список релизов")
+        raise NetworkError(t("upd.unexpected_releases"))
 
     releases = []
     for item in payload:
@@ -268,22 +276,29 @@ def list_releases(include_prerelease: bool = False, limit: int = 30) -> List[Rel
     return releases
 
 
-def latest_version_from_release() -> str:
-    text = fetch_text("%s/%s/releases/latest/download/version.txt" % (download_base(), repository()))
+def latest_version_from_release(use_proxy: bool = True) -> str:
+    text = fetch_text(
+        "%s/%s/releases/latest/download/version.txt" % (download_base(), repository()),
+        use_proxy=use_proxy,
+    )
     version = normalize_version(text)
     if not version:
-        raise NetworkError("не удалось определить последнюю версию")
+        raise NetworkError(t("upd.version_unknown"))
     return version
 
 
-def resolve_release(requested: Optional[str] = None, include_prerelease: bool = False) -> Release:
+def resolve_release(
+    requested: Optional[str] = None,
+    include_prerelease: bool = False,
+    use_proxy: bool = True,
+) -> Release:
     if requested is not None:
         version = normalize_version(requested)
         if not version:
-            raise UpdateError("пустой номер версии")
+            raise UpdateError(t("upd.empty_version"))
 
         try:
-            for release in list_releases(include_prerelease=True, limit=MAX_RELEASES):
+            for release in list_releases(include_prerelease=True, limit=MAX_RELEASES, use_proxy=use_proxy):
                 if compare_versions(release.version, version) == 0:
                     return release
         except NetworkError:
@@ -292,16 +307,16 @@ def resolve_release(requested: Optional[str] = None, include_prerelease: bool = 
         return Release(version=version, tag="v" + version)
 
     try:
-        releases = list_releases(include_prerelease=include_prerelease, limit=30)
+        releases = list_releases(include_prerelease=include_prerelease, limit=30, use_proxy=use_proxy)
     except NetworkError as error:
         try:
-            version = latest_version_from_release()
+            version = latest_version_from_release(use_proxy=use_proxy)
         except NetworkError:
-            raise UpdateError("не удалось получить сведения о релизах: %s" % error) from error
+            raise UpdateError(t("upd.release_info_failed", error=error)) from error
         return Release(version=version, tag="v" + version)
 
     if not releases:
-        raise UpdateError("в репозитории пока нет опубликованных релизов")
+        raise UpdateError(t("upd.no_releases"))
 
     return releases[0]
 
@@ -331,16 +346,18 @@ def parse_sums(text: str) -> Dict[str, str]:
     return result
 
 
-def release_checksums(release: Release) -> Dict[str, str]:
-    return parse_sums(fetch_text(release_url(release, "SHA256SUMS")))
+def release_checksums(release: Release, use_proxy: bool = True) -> Dict[str, str]:
+    return parse_sums(fetch_text(release_url(release, "SHA256SUMS"), use_proxy=use_proxy))
 
 
-def download(url: str, destination: Path, expected_sha: Optional[str] = None) -> str:
+def download(
+    url: str, destination: Path, expected_sha: Optional[str] = None, use_proxy: bool = True
+) -> str:
     digest = hashlib.sha256()
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        with open_url(url, DOWNLOAD_TIMEOUT) as response, open(destination, "wb") as handle:
+        with open_url(url, DOWNLOAD_TIMEOUT, use_proxy=use_proxy) as response, open(destination, "wb") as handle:
             while True:
                 chunk = response.read(CHUNK_SIZE)
                 if not chunk:
@@ -350,7 +367,7 @@ def download(url: str, destination: Path, expected_sha: Optional[str] = None) ->
     except NetworkError:
         raise
     except OSError as exc:
-        raise UpdateError("не удалось сохранить %s: %s" % (destination.name, exc)) from exc
+        raise UpdateError(t("upd.save_failed", name=destination.name, error=exc)) from exc
 
     actual = digest.hexdigest()
     if expected_sha is not None and actual.lower() != expected_sha.lower():
@@ -358,7 +375,7 @@ def download(url: str, destination: Path, expected_sha: Optional[str] = None) ->
             destination.unlink()
         except OSError:
             pass
-        raise IntegrityError("несовпадение SHA-256 для %s" % destination.name)
+        raise IntegrityError(t("upd.sha_mismatch", name=destination.name))
 
     return actual
 
@@ -384,7 +401,7 @@ def extract_member(archive: Path, member: str, destination: Path) -> Path:
                     shutil.copyfileobj(source, handle, CHUNK_SIZE)
                 return destination
 
-    raise UpdateError("в архиве %s нет файла %s" % (archive.name, member))
+    raise UpdateError(t("upd.member_missing", archive=archive.name, member=member))
 
 
 def install_mode() -> str:
@@ -445,7 +462,7 @@ def target_for(
 
     if system == platforms.WINDOWS:
         if arch is None:
-            raise NotSupported("неизвестная архитектура: %s" % (machine or _platform.machine()))
+            raise NotSupported(t("upd.unknown_arch", machine=machine or _platform.machine()))
         if arch == "arm64":
             arch = "x64"
         return Target(
@@ -459,8 +476,11 @@ def target_for(
     if system in (platforms.MACOS, platforms.LINUX):
         if arch not in ("x64", "arm64"):
             raise NotSupported(
-                "для %s/%s готового пакета нет: установите через pip"
-                % (platforms.display_name(system), machine or _platform.machine())
+                t(
+                    "upd.no_package_pip",
+                    system=platforms.display_name(system),
+                    machine=machine or _platform.machine(),
+                )
             )
         return Target(
             system,
@@ -470,10 +490,7 @@ def target_for(
             "netcheck",
         )
 
-    raise NotSupported(
-        "для %s готового пакета нет: установите через pip"
-        % platforms.display_name(system)
-    )
+    raise NotSupported(t("upd.no_package_os", system=platforms.display_name(system)))
 
 
 def _replace_posix(source: Path, destination: Path) -> None:
@@ -525,9 +542,9 @@ def replace_binary(source: Path, destination: Path) -> Optional[Path]:
         _replace_posix(source, destination)
         return None
     except PermissionError as exc:
-        raise UpdateError("нет прав на запись в %s" % destination) from exc
+        raise UpdateError(t("upd.permission", path=destination)) from exc
     except OSError as exc:
-        raise UpdateError("не удалось заменить %s: %s" % (destination, exc)) from exc
+        raise UpdateError(t("upd.replace_failed", path=destination, error=exc)) from exc
 
 
 def stale_backups(executable: Optional[Path] = None) -> List[Path]:
@@ -564,37 +581,40 @@ def install_binary_release(
     target: Target,
     workdir: Path,
     log: Log,
+    use_proxy: bool = True,
 ) -> Optional[Path]:
-    checksums = release_checksums(release)
+    checksums = release_checksums(release, use_proxy=use_proxy)
     expected = checksums.get(target.asset)
     if expected is None:
-        raise IntegrityError("в SHA256SUMS нет записи для %s" % target.asset)
+        raise IntegrityError(t("upd.no_sums_entry", asset=target.asset))
 
     archive = workdir / target.asset
-    log("скачиваю %s" % target.asset)
-    download(release_url(release, target.asset), archive, expected)
+    log(t("upd.downloading", name=target.asset))
+    download(release_url(release, target.asset), archive, expected, use_proxy=use_proxy)
 
     staged = workdir / target.member
     extract_member(archive, target.member, staged)
     if staged.stat().st_size == 0:
-        raise IntegrityError("получен пустой файл %s" % target.member)
+        raise IntegrityError(t("upd.empty_file", member=target.member))
 
     destination = current_binary()
-    log("устанавливаю в %s" % destination)
+    log(t("upd.installing", path=destination))
     return replace_binary(staged, destination)
 
 
-def install_wheel_release(release: Release, target: Target, workdir: Path, log: Log) -> None:
-    checksums = release_checksums(release)
+def install_wheel_release(
+    release: Release, target: Target, workdir: Path, log: Log, use_proxy: bool = True
+) -> None:
+    checksums = release_checksums(release, use_proxy=use_proxy)
     expected = checksums.get(target.asset)
     if expected is None:
-        raise IntegrityError("в SHA256SUMS нет записи для %s" % target.asset)
+        raise IntegrityError(t("upd.no_sums_entry", asset=target.asset))
 
     wheel = workdir / target.asset
-    log("скачиваю %s" % target.asset)
-    download(release_url(release, target.asset), wheel, expected)
+    log(t("upd.downloading", name=target.asset))
+    download(release_url(release, target.asset), wheel, expected, use_proxy=use_proxy)
 
-    log("устанавливаю через pip")
+    log(t("upd.installing_pip"))
     command = [
         sys.executable,
         "-m",
@@ -609,12 +629,12 @@ def install_wheel_release(release: Release, target: Target, workdir: Path, log: 
     try:
         completed = subprocess.run(command, capture_output=True, text=True)
     except OSError as exc:
-        raise UpdateError("не удалось запустить pip: %s" % exc) from exc
+        raise UpdateError(t("upd.pip_start_failed", error=exc)) from exc
 
     if completed.returncode != 0:
         lines = (completed.stderr or completed.stdout or "").strip().splitlines()
-        detail = lines[-1] if lines else "код %d" % completed.returncode
-        raise UpdateError("pip install завершился ошибкой: %s" % detail)
+        detail = lines[-1] if lines else t("upd.pip_exit_code", code=completed.returncode)
+        raise UpdateError(t("upd.pip_failed", detail=detail))
 
 
 def perform_update(
@@ -625,18 +645,16 @@ def perform_update(
     log: Optional[Log] = None,
     system: Optional[str] = None,
     machine: Optional[str] = None,
+    use_proxy: bool = True,
 ) -> UpdateResult:
     notify: Log = log or (lambda message: None)
     mode = install_mode()
     current = __version__
 
     if mode == SOURCE and not check:
-        raise NotSupported(
-            "обновление недоступно: программа запущена из исходного кода, "
-            "обновляйте каталог через git или установите пакет"
-        )
+        raise NotSupported(t("upd.source_mode"))
 
-    release = resolve_release(requested, include_prerelease=include_prerelease)
+    release = resolve_release(requested, include_prerelease=include_prerelease, use_proxy=use_proxy)
     target = target_for(release.version, mode, system=system, machine=machine)
 
     result = UpdateResult(
@@ -657,17 +675,16 @@ def perform_update(
         return result
     if comparison < 0 and not force:
         raise UpdateError(
-            "версия %s старше установленной %s, для установки используйте --force"
-            % (release.version, current)
+            t("upd.older_needs_force", target=release.version, current=current)
         )
 
     workdir = Path(tempfile.mkdtemp(prefix="netcheck-update-"))
     try:
         if target.kind == WHEEL:
-            install_wheel_release(release, target, workdir, notify)
+            install_wheel_release(release, target, workdir, notify, use_proxy=use_proxy)
             leftover = None
         else:
-            leftover = install_binary_release(release, target, workdir, notify)
+            leftover = install_binary_release(release, target, workdir, notify, use_proxy=use_proxy)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 

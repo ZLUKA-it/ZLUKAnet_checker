@@ -429,5 +429,71 @@ class CleanupTests(unittest.TestCase):
             update.cleanup_quietly()
 
 
+class ProxyBypassTests(unittest.TestCase):
+    def setUp(self):
+        from netcheck import i18n
+
+        i18n.set_language("ru")
+        self.addCleanup(i18n.set_language, "ru")
+
+    def test_open_url_default_uses_urlopen(self):
+        response = _FakeResponse(b"{}")
+        with mock.patch.object(update.urllib.request, "urlopen", return_value=response) as urlopen:
+            with mock.patch.object(update.urllib.request, "build_opener") as build:
+                result = update.open_url("https://example.invalid/x", 5.0)
+        self.assertIs(result, response)
+        urlopen.assert_called_once()
+        build.assert_not_called()
+
+    def test_open_url_no_proxy_uses_empty_proxy_handler(self):
+        response = _FakeResponse(b"{}")
+        opener = mock.MagicMock()
+        opener.open.return_value = response
+        with mock.patch.object(update.urllib.request, "urlopen") as urlopen:
+            with mock.patch.object(update.urllib.request, "build_opener", return_value=opener) as build:
+                result = update.open_url("https://example.invalid/x", 5.0, use_proxy=False)
+        self.assertIs(result, response)
+        urlopen.assert_not_called()
+        handler = build.call_args.args[0]
+        self.assertIsInstance(handler, update.urllib.request.ProxyHandler)
+        self.assertEqual(handler.proxies, {})
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], 5.0)
+
+    def test_list_releases_forwards_use_proxy(self):
+        with mock.patch.object(update, "fetch_json", return_value=[]) as fetch:
+            update.list_releases(use_proxy=False)
+        self.assertFalse(fetch.call_args.kwargs["use_proxy"])
+
+    def test_download_forwards_use_proxy(self):
+        workdir = Path(tempfile.mkdtemp(prefix="netcheck-test-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(workdir, ignore_errors=True))
+        payload = b"data"
+        with mock.patch.object(update, "open_url", return_value=_FakeResponse(payload)) as open_url:
+            update.download("https://example.invalid/a", workdir / "a", use_proxy=False)
+        self.assertFalse(open_url.call_args.kwargs["use_proxy"])
+
+    def test_update_result_has_schema(self):
+        result = update.UpdateResult(
+            current=__version__, target=NEWER, status="updated", mode="binary", asset="a.zip"
+        )
+        payload = result.as_dict()
+        self.assertEqual(payload["schema"], 1)
+
+    def test_messages_follow_language(self):
+        from netcheck import i18n
+
+        i18n.set_language("en")
+        with mock.patch.object(update, "install_mode", return_value=update.SOURCE):
+            with self.assertRaises(update.NotSupported) as ctx:
+                update.perform_update()
+        self.assertIn("update is unavailable", str(ctx.exception))
+
+        i18n.set_language("ru")
+        with mock.patch.object(update, "install_mode", return_value=update.SOURCE):
+            with self.assertRaises(update.NotSupported) as ctx:
+                update.perform_update()
+        self.assertIn("\u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u043e", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

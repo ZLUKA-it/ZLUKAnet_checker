@@ -1,21 +1,51 @@
 import io
 import json
+import os
+import shutil
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
-from netcheck import cli
-from netcheck.models import IpDetails, Probe, Report
+from netcheck import cli, i18n
+from netcheck.models import HttpFamilyResult, IpDetails, Report
 
 
-def _report(internet=True):
-    report = Report(families=(4,), elapsed=0.42, internet=internet)
-    report.ipv4 = IpDetails(family=4, ip="192.0.2.1", asn="AS64500", organization="Test")
-    report.http[4] = Probe(True, 0.1)
+def _report(online=True, verdict=None):
+    report = Report(
+        families=(4,),
+        elapsed=0.42,
+        verdict=verdict or ("online" if online else "offline"),
+        internet=online,
+    )
+    report.proxy = {"active": False, "url": None, "source": "none", "disabled_by_flag": False}
+    if online:
+        report.ipv4 = IpDetails(family=4, ip="192.0.2.1", asn="AS64500", organization="Test")
+        report.http[4] = HttpFamilyResult(family=4, ok=True, state="ok", ok_count=4, total=4)
+    else:
+        report.http[4] = HttpFamilyResult(family=4, ok=False, state="none", ok_count=0, total=4)
     return report
 
 
-class CliTests(unittest.TestCase):
+class _IsolatedConfig(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = Path(tempfile.mkdtemp(prefix="netcheck-cli-"))
+        self.config = self.tempdir / "config.json"
+        self.config.write_text(json.dumps({"language": "ru"}), encoding="utf-8")
+        self._env = mock.patch.dict(
+            os.environ,
+            {"NETCHECK_CONFIG": str(self.config)},
+            clear=False,
+        )
+        self._env.start()
+        os.environ.pop("NETCHECK_LANG", None)
+        self.addCleanup(self._env.stop)
+        self.addCleanup(shutil.rmtree, self.tempdir, True)
+        i18n.set_language("ru")
+
+
+class CliTests(_IsolatedConfig):
     def test_version_exits_zero(self):
         with redirect_stdout(io.StringIO()) as out:
             with self.assertRaises(SystemExit) as ctx:
@@ -48,12 +78,20 @@ class CliTests(unittest.TestCase):
                 code = cli.main([])
         self.assertEqual(code, 1)
 
+    def test_exit_one_when_restricted(self):
+        report = _report(online=True, verdict="restricted")
+        with mock.patch.object(cli, "collect", return_value=report):
+            with redirect_stdout(io.StringIO()):
+                code = cli.main([])
+        self.assertEqual(code, 1)
+
     def test_json_output_is_valid(self):
         with mock.patch.object(cli, "collect", return_value=_report(True)):
             with redirect_stdout(io.StringIO()) as out:
                 code = cli.main(["--json"])
         self.assertEqual(code, 0)
         payload = json.loads(out.getvalue())
+        self.assertEqual(payload["schema"], 1)
         self.assertTrue(payload["internet"])
         self.assertEqual(payload["ipv4"]["ip"], "192.0.2.1")
         self.assertEqual(payload["families"], [4])
@@ -88,7 +126,9 @@ class CliTests(unittest.TestCase):
         with mock.patch.object(cli, "collect", return_value=_report(True)):
             with redirect_stdout(io.StringIO()) as out:
                 cli.main(["-j"])
-        self.assertTrue(json.loads(out.getvalue())["internet"])
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["schema"], 1)
+        self.assertTrue(payload["internet"])
 
     def test_unknown_option_gets_suggestion(self):
         with redirect_stderr(io.StringIO()) as err:
@@ -97,8 +137,112 @@ class CliTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
         self.assertIn("--ipv4", err.getvalue())
 
+    def test_new_skip_flags_and_verbose(self):
+        with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:
+            with redirect_stdout(io.StringIO()):
+                cli.main(["--no-local", "--no-dns", "--no-stun", "--verbose"])
+        kwargs = collect.call_args.kwargs
+        self.assertFalse(kwargs["use_local"])
+        self.assertFalse(kwargs["use_dns"])
+        self.assertFalse(kwargs["use_stun"])
+        self.assertTrue(kwargs["verbose"])
 
-class UpdateCommandTests(unittest.TestCase):
+    def test_no_proxy_flag(self):
+        with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:
+            with redirect_stdout(io.StringIO()):
+                cli.main(["--no-proxy"])
+        self.assertFalse(collect.call_args.kwargs["use_proxy"])
+
+    def test_no_geo_flag(self):
+        with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:
+            with redirect_stdout(io.StringIO()):
+                cli.main(["--no-geo"])
+        self.assertFalse(collect.call_args.kwargs["use_geo"])
+
+    def test_ping_target_repeatable(self):
+        with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:
+            with redirect_stdout(io.StringIO()):
+                cli.main(["--ping-target", "1.1.1.1", "--ping-target", "2606:4700:4700::1111"])
+        self.assertEqual(
+            collect.call_args.kwargs["ping_targets"],
+            ["1.1.1.1", "2606:4700:4700::1111"],
+        )
+
+    def test_invalid_ping_target_exits_two(self):
+        with redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--ping-target", "example.com"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("example.com", err.getvalue())
+        self.assertIn("--ping-target", err.getvalue())
+
+
+class LanguageTests(_IsolatedConfig):
+    def test_lang_saved_and_used_next_run(self):
+        with mock.patch.object(cli, "collect", return_value=_report(True)):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["--lang", "en"])
+        self.assertEqual(code, 0)
+        self.assertIn("Internet: available", out.getvalue())
+        saved = json.loads(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(saved["language"], "en")
+
+        with mock.patch.object(cli, "collect", return_value=_report(True)):
+            with redirect_stdout(io.StringIO()) as out:
+                cli.main([])
+        self.assertIn("Internet: available", out.getvalue())
+
+    def test_env_override_is_not_saved(self):
+        with mock.patch.dict(os.environ, {"NETCHECK_LANG": "en"}):
+            with mock.patch.object(cli, "collect", return_value=_report(True)):
+                with redirect_stdout(io.StringIO()) as out:
+                    cli.main([])
+        self.assertIn("Internet: available", out.getvalue())
+        saved = json.loads(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(saved["language"], "ru")
+
+    def test_lang_auto_detects_and_saves(self):
+        with mock.patch.dict(os.environ, {"LANG": "en_US.UTF-8"}):
+            with mock.patch.object(cli, "collect", return_value=_report(True)):
+                with redirect_stdout(io.StringIO()) as out:
+                    cli.main(["--lang", "auto"])
+        self.assertIn("Internet: available", out.getvalue())
+        saved = json.loads(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(saved["language"], "en")
+
+    def test_lang_single_dash_form(self):
+        with mock.patch.object(cli, "collect", return_value=_report(True)):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["-lang=en"])
+        self.assertEqual(code, 0)
+        self.assertIn("Internet: available", out.getvalue())
+
+    def test_invalid_lang_exits_two(self):
+        with redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--lang", "de"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("de", err.getvalue())
+        saved = json.loads(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(saved["language"], "ru")
+
+    def test_help_is_localized(self):
+        with redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertIn("--no-proxy", out.getvalue())
+        self.assertIn("примеры", out.getvalue())
+
+        with redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit):
+                cli.main(["--lang", "en", "--help"])
+        text = out.getvalue()
+        self.assertIn("examples", text)
+        self.assertNotIn("\u043f\u0440\u0438\u043c\u0435\u0440\u044b", text)
+
+
+class UpdateCommandTests(_IsolatedConfig):
     def _result(self, status, target="99.0.0"):
         return cli.updater.UpdateResult(
             current=cli.__version__, target=target, status=status, mode="binary", asset="a.zip"
@@ -106,13 +250,22 @@ class UpdateCommandTests(unittest.TestCase):
 
     def test_versions_json(self):
         releases = [cli.updater.Release("99.0.0", "v99.0.0", "2026-01-02T00:00:00Z")]
-        with mock.patch.object(cli.updater, "list_releases", return_value=releases):
+        with mock.patch.object(cli.updater, "list_releases", return_value=releases) as listing:
             with redirect_stdout(io.StringIO()) as out:
                 code = cli.main(["versions", "--json"])
         payload = json.loads(out.getvalue())
         self.assertEqual(code, 0)
+        self.assertEqual(payload["schema"], 1)
         self.assertEqual(payload["versions"][0]["version"], "99.0.0")
         self.assertTrue(payload["versions"][0]["latest"])
+        self.assertTrue(listing.call_args.kwargs["use_proxy"])
+
+    def test_versions_no_proxy(self):
+        with mock.patch.object(cli.updater, "list_releases", return_value=[]) as listing:
+            with redirect_stdout(io.StringIO()):
+                code = cli.main(["versions", "--no-proxy", "--json"])
+        self.assertEqual(code, 0)
+        self.assertFalse(listing.call_args.kwargs["use_proxy"])
 
     def test_versions_text_marks_installed(self):
         releases = [cli.updater.Release(cli.__version__, "v" + cli.__version__)]
@@ -121,6 +274,15 @@ class UpdateCommandTests(unittest.TestCase):
                 code = cli.main(["versions"])
         self.assertEqual(code, 0)
         self.assertIn("установлена", out.getvalue())
+
+    def test_versions_text_english(self):
+        releases = [cli.updater.Release(cli.__version__, "v" + cli.__version__)]
+        with mock.patch.object(cli.updater, "list_releases", return_value=releases):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["versions", "--lang", "en"])
+        self.assertEqual(code, 0)
+        self.assertIn("installed", out.getvalue())
+        self.assertIn("available versions", out.getvalue())
 
     def test_versions_without_releases(self):
         with mock.patch.object(cli.updater, "list_releases", return_value=[]):
@@ -156,13 +318,23 @@ class UpdateCommandTests(unittest.TestCase):
                 code = cli.main(["update", "0.2.0"])
         self.assertEqual(code, 0)
         self.assertEqual(perform.call_args.kwargs["requested"], "0.2.0")
+        self.assertTrue(perform.call_args.kwargs["use_proxy"])
         self.assertIn("обновлено", out.getvalue())
+
+    def test_update_no_proxy(self):
+        with mock.patch.object(
+            cli.updater, "perform_update", return_value=self._result("current")
+        ) as perform:
+            with redirect_stdout(io.StringIO()):
+                cli.main(["update", "--no-proxy"])
+        self.assertFalse(perform.call_args.kwargs["use_proxy"])
 
     def test_update_json_output(self):
         with mock.patch.object(cli.updater, "perform_update", return_value=self._result("updated")):
             with redirect_stdout(io.StringIO()) as out:
                 cli.main(["update", "--json"])
         payload = json.loads(out.getvalue())
+        self.assertEqual(payload["schema"], 1)
         self.assertEqual(payload["status"], "updated")
         self.assertEqual(payload["target"], "99.0.0")
 

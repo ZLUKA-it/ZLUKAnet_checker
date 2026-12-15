@@ -1,13 +1,15 @@
 import argparse
 import difflib
+import ipaddress
 import json
 import sys
 import traceback
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 
-from . import __version__
+from . import __version__, i18n
 from . import update as updater
 from .checks import collect
+from .models import SCHEMA_VERSION
 from .output import render_json, render_text
 
 EXIT_OK = 0
@@ -19,56 +21,7 @@ EXIT_NETWORK = 4
 EXIT_INTERRUPTED = 130
 
 COMMANDS = ("update", "versions")
-
-EPILOG = """\
-примеры:
-  netcheck                     полная проверка
-  netcheck --ipv4              только IPv4
-  netcheck --json              результат в JSON
-  netcheck --no-ping           без ICMP
-  netcheck --no-http           без HTTPS
-
-  netcheck update              обновить до последней версии
-  netcheck update 0.1.0        установить указанную версию
-  netcheck update --check      только проверить наличие обновления
-  netcheck versions            список доступных версий
-
-коды возврата:
-  0  интернет доступен, операция выполнена
-  1  интернет недоступен, операция не выполнена
-  2  ошибка аргументов
-  3  внутренняя ошибка
-  4  ошибка сети или проверки целостности
-"""
-
-UPDATE_EPILOG = """\
-примеры:
-  netcheck update                 обновить до последней версии
-  netcheck update 0.1.0           установить версию 0.1.0
-  netcheck update --check         узнать, есть ли обновление
-  netcheck update --force         переустановить текущую версию
-  netcheck update --pre           учитывать пререлизы
-
-коды возврата:
-  0  обновление установлено или доступно (--check)
-  1  обновление не требуется (--check) или операция не выполнена
-  2  ошибка аргументов
-  3  внутренняя ошибка
-  4  ошибка сети или несовпадение SHA-256
-"""
-
-VERSIONS_EPILOG = """\
-примеры:
-  netcheck versions               последние 30 версий
-  netcheck versions --all         включая пререлизы
-  netcheck versions --limit 5     только пять версий
-  netcheck versions --json        машинный формат
-
-коды возврата:
-  0  список получен
-  1  релизов нет
-  4  ошибка сети
-"""
+LANGUAGES = ("ru", "en", "auto")
 
 
 LONG_OPTIONS = (
@@ -77,15 +30,31 @@ LONG_OPTIONS = (
     "no-http",
     "no-ping",
     "no-geo",
+    "no-local",
+    "no-dns",
+    "no-stun",
+    "no-proxy",
+    "ping-target",
+    "verbose",
     "json",
     "debug",
     "version",
     "help",
+    "lang",
     "http-timeout",
     "ping-timeout",
     "update",
     "versions",
+    "check",
+    "force",
+    "pre",
+    "all",
+    "limit",
 )
+
+
+def _warn_config(message: str) -> None:
+    print(message, file=sys.stderr)
 
 
 def _normalize_tokens(argv: Optional[Sequence[str]]) -> List[str]:
@@ -95,7 +64,8 @@ def _normalize_tokens(argv: Optional[Sequence[str]]) -> List[str]:
     for token in tokens:
         if token.startswith("-") and not token.startswith("--") and len(token) > 2:
             name = token[1:]
-            if name in LONG_OPTIONS:
+            base = name.split("=", 1)[0]
+            if base in LONG_OPTIONS:
                 normalized.append("--" + name)
                 continue
         normalized.append(token)
@@ -103,11 +73,37 @@ def _normalize_tokens(argv: Optional[Sequence[str]]) -> List[str]:
     return normalized
 
 
+def _extract_lang(tokens: Sequence[str]) -> Tuple[List[str], Optional[str]]:
+    result: List[str] = []
+    preset: Optional[str] = None
+    index = 0
+    items = list(tokens)
+
+    while index < len(items):
+        token = items[index]
+        if token == "--lang":
+            if index + 1 < len(items):
+                preset = items[index + 1]
+                index += 2
+                continue
+            result.append(token)
+            index += 1
+            continue
+        if token.startswith("--lang="):
+            preset = token[len("--lang="):]
+            index += 1
+            continue
+        result.append(token)
+        index += 1
+
+    return result, preset
+
+
 class _ArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         suggestion = self._suggest(message)
         if suggestion:
-            message = "%s\nвозможно, вы имели в виду: %s" % (message, suggestion)
+            message = message + i18n.t("cli.suggestion", options=suggestion)
         super().error(message)
 
     def _suggest(self, message: str) -> Optional[str]:
@@ -140,78 +136,107 @@ def _configure_streams() -> None:
             pass
 
 
-def build_parser() -> argparse.ArgumentParser:
+def _base_parser(
+    prog: str, description: str, epilog: str
+) -> _ArgumentParser:
     parser = _ArgumentParser(
-        prog="netcheck",
-        description="Проверка публичных IP-адресов и доступности интернета.",
-        epilog=EPILOG,
+        prog=prog,
+        description=description,
+        epilog=epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        add_help=False,
     )
-    parser.add_argument("-4", "--ipv4", action="store_true", help="проверять только IPv4")
-    parser.add_argument("-6", "--ipv6", action="store_true", help="проверять только IPv6")
-    parser.add_argument("--no-http", action="store_true", help="не выполнять HTTPS-запросы")
-    parser.add_argument("--no-ping", action="store_true", help="не выполнять ICMP-проверки")
+    parser.add_argument("-h", "--help", action="help", help=i18n.t("cli.help"))
+    return parser
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = _base_parser("netcheck", i18n.t("cli.description"), i18n.t("cli.epilog"))
+    parser.add_argument("-4", "--ipv4", action="store_true", help=i18n.t("cli.ipv4"))
+    parser.add_argument("-6", "--ipv6", action="store_true", help=i18n.t("cli.ipv6"))
+    parser.add_argument("--lang", metavar="LANG", help=i18n.t("cli.lang"))
+    parser.add_argument("--no-http", action="store_true", help=i18n.t("cli.no_http"))
+    parser.add_argument("--no-ping", action="store_true", help=i18n.t("cli.no_ping"))
+    parser.add_argument("--no-geo", action="store_true", help=i18n.t("cli.no_geo"))
+    parser.add_argument("--no-local", action="store_true", help=i18n.t("cli.no_local"))
+    parser.add_argument("--no-dns", action="store_true", help=i18n.t("cli.no_dns"))
+    parser.add_argument("--no-stun", action="store_true", help=i18n.t("cli.no_stun"))
+    parser.add_argument("--no-proxy", action="store_true", help=i18n.t("cli.no_proxy"))
     parser.add_argument(
-        "--no-geo",
-        action="store_true",
-        help="не показывать геоданные, HTTPS-проверка остаётся",
+        "--ping-target",
+        action="append",
+        default=[],
+        metavar="IP",
+        help=i18n.t("cli.ping_target"),
     )
-    parser.add_argument("-j", "--json", action="store_true", help="вывести результат в JSON")
+    parser.add_argument("-v", "--verbose", action="store_true", help=i18n.t("cli.verbose"))
+    parser.add_argument("-j", "--json", action="store_true", help=i18n.t("cli.json"))
     parser.add_argument(
         "--http-timeout",
         type=float,
         default=8.0,
         metavar="SEC",
-        help="таймаут HTTPS-запроса в секундах (по умолчанию 8)",
+        help=i18n.t("cli.http_timeout"),
     )
     parser.add_argument(
         "--ping-timeout",
         type=float,
         default=3.0,
         metavar="SEC",
-        help="таймаут одной ICMP-проверки в секундах (по умолчанию 3)",
+        help=i18n.t("cli.ping_timeout"),
     )
-    parser.add_argument("--debug", action="store_true", help="показывать трассировку при ошибках")
-    parser.add_argument("--update", action="store_true", help="обновить до последней версии")
-    parser.add_argument("--versions", action="store_true", help="показать доступные версии")
+    parser.add_argument("--debug", action="store_true", help=i18n.t("cli.debug"))
+    parser.add_argument("--update", action="store_true", help=i18n.t("cli.update"))
+    parser.add_argument("--versions", action="store_true", help=i18n.t("cli.versions"))
     parser.add_argument("--version", action="version", version="netcheck %s" % __version__)
     return parser
 
 
 def build_command_parser(name: str) -> argparse.ArgumentParser:
     if name == "update":
-        parser = _ArgumentParser(
-            prog="netcheck update",
-            description="Обновление netcheck из GitHub Releases.",
-            epilog=UPDATE_EPILOG,
-            formatter_class=argparse.RawDescriptionHelpFormatter,
+        parser = _base_parser(
+            "netcheck update",
+            i18n.t("cmd.update.description"),
+            i18n.t("cli.update_epilog"),
         )
-        parser.add_argument("version", nargs="?", help="установить указанную версию, например 0.1.0")
-        parser.add_argument("--check", action="store_true", help="только проверить наличие обновления")
-        parser.add_argument("--force", action="store_true", help="переустановить, даже если версия совпадает")
-        parser.add_argument("--pre", action="store_true", help="учитывать пререлизы")
-        parser.add_argument("-j", "--json", action="store_true", help="вывести результат в JSON")
+        parser.add_argument(
+            "version", nargs="?", help=i18n.t("cmd.update.version")
+        )
+        parser.add_argument("--check", action="store_true", help=i18n.t("cmd.update.check"))
+        parser.add_argument("--force", action="store_true", help=i18n.t("cmd.update.force"))
+        parser.add_argument("--pre", action="store_true", help=i18n.t("cmd.update.pre"))
+        parser.add_argument("-j", "--json", action="store_true", help=i18n.t("cli.json"))
     else:
-        parser = _ArgumentParser(
-            prog="netcheck versions",
-            description="Список доступных версий в GitHub Releases.",
-            epilog=VERSIONS_EPILOG,
-            formatter_class=argparse.RawDescriptionHelpFormatter,
+        parser = _base_parser(
+            "netcheck versions",
+            i18n.t("cmd.versions.description"),
+            i18n.t("cli.versions_epilog"),
         )
-        parser.add_argument("--all", action="store_true", help="включая пререлизы")
-        parser.add_argument("--limit", type=int, default=30, metavar="N", help="сколько версий показать")
-        parser.add_argument("-j", "--json", action="store_true", help="вывести результат в JSON")
+        parser.add_argument("--all", action="store_true", help=i18n.t("cmd.versions.all"))
+        parser.add_argument(
+            "--limit",
+            type=int,
+            default=30,
+            metavar="N",
+            help=i18n.t("cmd.versions.limit"),
+        )
+        parser.add_argument("-j", "--json", action="store_true", help=i18n.t("cli.json"))
 
-    parser.add_argument("--debug", action="store_true", help="показывать трассировку при ошибках")
+    parser.add_argument("--lang", metavar="LANG", help=i18n.t("cli.lang"))
+    parser.add_argument("--no-proxy", action="store_true", help=i18n.t("cli.no_proxy"))
+    parser.add_argument("--debug", action="store_true", help=i18n.t("cli.debug"))
     return parser
 
 
 def _run_versions(args: argparse.Namespace) -> int:
-    releases = updater.list_releases(include_prerelease=args.all, limit=args.limit)
+    releases = updater.list_releases(
+        include_prerelease=args.all, limit=args.limit, use_proxy=not args.no_proxy
+    )
     current = __version__
 
     if args.json:
         payload = {
+            "schema": SCHEMA_VERSION,
             "current": current,
             "repository": updater.repository(),
             "versions": [
@@ -229,21 +254,21 @@ def _run_versions(args: argparse.Namespace) -> int:
         return EXIT_OK
 
     if not releases:
-        print("в репозитории пока нет опубликованных релизов")
+        print(i18n.t("versions.none"))
         return EXIT_FAILED
 
-    print("доступные версии (%s):" % updater.repository())
+    print(i18n.t("versions.header", repo=updater.repository()))
     for index, release in enumerate(releases):
         marks = []
         if index == 0:
-            marks.append("последняя")
+            marks.append(i18n.t("versions.latest"))
         if updater.compare_versions(release.version, current) == 0:
-            marks.append("установлена")
+            marks.append(i18n.t("versions.installed"))
         suffix = "  " + ", ".join(marks) if marks else ""
         print("  %-10s %s%s" % (release.version, release.date, suffix))
 
     if not any(updater.compare_versions(release.version, current) == 0 for release in releases):
-        print("\nустановленной версии %s в списке нет" % current)
+        print("\n" + i18n.t("versions.not_listed", version=current))
 
     return EXIT_OK
 
@@ -258,20 +283,21 @@ def _run_update(args: argparse.Namespace) -> int:
         force=args.force,
         include_prerelease=args.pre,
         log=progress,
+        use_proxy=not args.no_proxy,
     )
 
     if args.json:
         print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
     elif result.status == "updated":
-        print("обновлено: %s -> %s" % (result.current, result.target))
+        print(i18n.t("update.updated", current=result.current, target=result.target))
         if result.leftover is not None:
-            print("старый файл удалится при следующем запуске: %s" % result.leftover.name)
+            print(i18n.t("update.leftover", name=result.leftover.name))
     elif result.status == "available":
-        print("доступна версия %s, установлена %s" % (result.target, result.current))
+        print(i18n.t("update.available", target=result.target, current=result.current))
     elif args.check:
-        print("обновлений нет: установлена версия %s" % result.current)
+        print(i18n.t("update.no_updates", current=result.current))
     else:
-        print("уже установлена версия %s" % result.current)
+        print(i18n.t("update.current", current=result.current))
 
     if result.status == "current" and args.check:
         return EXIT_FAILED
@@ -283,28 +309,28 @@ def _run_command(name: str, argv: Sequence[str]) -> int:
     args = parser.parse_args(list(argv))
 
     if name == "versions" and args.limit <= 0:
-        parser.error("--limit должен быть положительным")
+        parser.error(i18n.t("cli.error_limit"))
 
     try:
         if name == "versions":
             return _run_versions(args)
         return _run_update(args)
     except updater.IntegrityError as exc:
-        print("netcheck: %s" % exc, file=sys.stderr)
+        print(i18n.t("error.prefix", message=str(exc)), file=sys.stderr)
         return EXIT_NETWORK
     except updater.NetworkError as exc:
-        print("netcheck: %s" % exc, file=sys.stderr)
+        print(i18n.t("error.prefix", message=str(exc)), file=sys.stderr)
         return EXIT_NETWORK
     except updater.UpdateError as exc:
-        print("netcheck: %s" % exc, file=sys.stderr)
+        print(i18n.t("error.prefix", message=str(exc)), file=sys.stderr)
         return EXIT_FAILED
     except KeyboardInterrupt:
-        print("netcheck: прервано", file=sys.stderr)
+        print(i18n.t("error.interrupted"), file=sys.stderr)
         return EXIT_INTERRUPTED
     except Exception as exc:
         if getattr(args, "debug", False):
             traceback.print_exc()
-        print("netcheck: внутренняя ошибка: %s" % exc, file=sys.stderr)
+        print(i18n.t("error.internal", error=str(exc)), file=sys.stderr)
         return EXIT_INTERNAL
 
 
@@ -316,11 +342,38 @@ def _families(args: argparse.Namespace) -> List[int]:
     return [4, 6]
 
 
+def _parse_ping_targets(
+    parser: argparse.ArgumentParser, values: Sequence[str]
+) -> List[str]:
+    targets: List[str] = []
+    for value in values:
+        text = str(value).strip()
+        try:
+            address = ipaddress.ip_address(text)
+        except ValueError:
+            parser.error(i18n.t("cli.error_ping_target", value=value))
+        rendered = str(address)
+        if rendered not in targets:
+            targets.append(rendered)
+    return targets
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     _configure_streams()
-    updater.cleanup_quietly()
 
     tokens = _normalize_tokens(argv)
+    tokens, lang = _extract_lang(tokens)
+
+    if lang is not None and lang not in LANGUAGES:
+        i18n.select_language_without_save()
+        if tokens and tokens[0] in COMMANDS:
+            error_parser = build_command_parser(tokens[0])
+        else:
+            error_parser = build_parser()
+        error_parser.error(i18n.t("warning.invalid_lang", value=lang))
+
+    i18n.init_language(lang, warn=_warn_config)
+    updater.cleanup_quietly()
 
     if tokens and tokens[0] in COMMANDS:
         return _run_command(tokens[0], tokens[1:])
@@ -329,15 +382,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(tokens)
 
     if args.update:
-        return _run_command("update", [])
+        child: List[str] = []
+        if args.json:
+            child.append("--json")
+        if args.no_proxy:
+            child.append("--no-proxy")
+        if args.debug:
+            child.append("--debug")
+        return _run_command("update", child)
     if args.versions:
-        return _run_command("versions", [])
+        child = []
+        if args.json:
+            child.append("--json")
+        if args.no_proxy:
+            child.append("--no-proxy")
+        if args.debug:
+            child.append("--debug")
+        return _run_command("versions", child)
 
     if args.no_http and args.no_ping:
-        parser.error("--no-http и --no-ping нельзя использовать вместе")
-    if args.http_timeout <= 0 or args.ping_timeout <= 0:
-        parser.error("таймауты должны быть положительными")
+        parser.error(i18n.t("cli.conflict_http_ping"))
+    if not (args.http_timeout > 0) or not (args.ping_timeout > 0):
+        parser.error(i18n.t("cli.error_timeouts"))
 
+    ping_targets = _parse_ping_targets(parser, args.ping_target)
     families = _families(args)
 
     try:
@@ -348,14 +416,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             use_http=not args.no_http,
             use_ping=not args.no_ping,
             use_geo=not args.no_geo,
+            use_local=not args.no_local,
+            use_dns=not args.no_dns,
+            use_stun=not args.no_stun,
+            ping_targets=ping_targets or None,
+            verbose=args.verbose,
+            use_proxy=not args.no_proxy,
         )
     except KeyboardInterrupt:
-        print("netcheck: прервано", file=sys.stderr)
+        print(i18n.t("error.interrupted"), file=sys.stderr)
         return EXIT_INTERRUPTED
     except Exception as exc:
         if args.debug:
             traceback.print_exc()
-        print("netcheck: внутренняя ошибка: %s" % exc, file=sys.stderr)
+        print(i18n.t("error.internal", error=str(exc)), file=sys.stderr)
         return EXIT_INTERNAL
 
     show_geo = not args.no_geo and not args.no_http
@@ -363,8 +437,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.json:
         render_json(report, show_geo=show_geo)
     else:
-        render_text(report, show_geo=show_geo)
+        render_text(report, show_geo=show_geo, verbose=args.verbose)
 
-    if report.internet is None:
-        return EXIT_USAGE
-    return EXIT_OK if report.internet else EXIT_NO_INTERNET
+    if report.verdict == "online":
+        return EXIT_OK
+    if report.verdict in ("restricted", "offline"):
+        return EXIT_NO_INTERNET
+    return EXIT_USAGE
