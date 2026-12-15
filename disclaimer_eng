@@ -10,7 +10,7 @@
 
 **5. Limitation of Liability.** The developer shall not be liable for consequences arising from the use of the software to the extent permitted by applicable law. Nothing in this provision excludes liability that cannot be limited or excluded by law.
 
-**6. Third-Party Services.** The software uses the third-party service IPinfo to retrieve IP address information. When making such requests, the third-party service may receive technical information, including the user's IP address. The processing of such information is governed by the third-party service's privacy policy.
+**6. Third-Party Services.** To retrieve IP address information and check connectivity and network operation, the software contacts third-party services, including IPinfo, ipwho.is, ipapi.co, ip.sb, ipapi.is, ipify, Cloudflare, Google, Apple, DNS servers, and STUN servers. When making such requests, the third-party services may receive technical information, including the user's IP address. The processing of such information is governed by the respective service's privacy policy.
 
 **Project Author:** ZLUKA  
 **License:** GNU General Public License v3.0
