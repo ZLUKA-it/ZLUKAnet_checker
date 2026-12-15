@@ -67,7 +67,7 @@ netcheck
 Вы увидите вывод в похожем формате:
 
 ```
-ZLUKA NetChecker 0.1.1 (Windows)
+ZLUKA NetChecker 0.1.2 (Windows)
 
 IPv4: 203.0.113.10
   ASN: AS64500
@@ -188,7 +188,7 @@ netcheck --version       # какая версия установлена
 Можно поставить конкретную версию, в том числе более старую:
 
 ```sh
-netcheck update 0.1.1
+netcheck update 0.1.2
 ```
 
 Посмотреть, какие версии вообще доступны:

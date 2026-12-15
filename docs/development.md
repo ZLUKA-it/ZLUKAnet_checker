@@ -274,12 +274,12 @@ installed}`.
 ## Как выпускается релиз
 
 Версия хранится в одном месте — `netcheck/__init__.py`. Тег должен совпадать с
-ней: для версии `0.1.1` тег ровно `v0.1.1`. `release.yml` проверяет это первым
+ней: для версии `0.1.2` тег ровно `v0.1.2`. `release.yml` проверяет это первым
 шагом и останавливается при расхождении.
 
 ```sh
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 Дальше GitHub Actions собирает файлы и публикует релиз. Локально ничего
@@ -378,7 +378,7 @@ macOS; Python 3.9 и 3.12. Запускает тесты, `netcheck --version` �
 
 ```sh
 python -m pip install --force-reinstall --no-deps \
-  https://github.com/ZLUKA-it/ZLUKAnet_checker/releases/latest/download/zlukanet_checker-0.1.1-py3-none-any.whl
+  https://github.com/ZLUKA-it/ZLUKAnet_checker/releases/latest/download/zlukanet_checker-0.1.2-py3-none-any.whl
 ```
 
 ## Ограничения
