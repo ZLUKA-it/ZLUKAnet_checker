@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import unittest
 
 from netcheck import __version__, i18n, output
@@ -414,6 +415,96 @@ class TextTests(unittest.TestCase):
         text = self._render(report, language="en")
         self.assertIn("IPv4: 203.0.113.5 (STUN, geo data not received)", text)
         self.assertIn("IPv6: no connection", text)
+
+    def test_local_addresses_are_split_into_aligned_rows(self):
+        report = _report()
+        report.local.interfaces[0]["ipv6"] = [
+            {"address": "fe80::10", "prefix": 64, "link_local": True},
+            {"address": "2001:db8::10", "prefix": 64, "link_local": False},
+            {"address": "2001:db8::11", "prefix": 128, "link_local": False},
+        ]
+        report.local.interfaces[0]["gateways"] = ["fe80::1", "192.168.1.1"]
+        text = self._render(report)
+        local_block = text.split("\u041b\u043e\u043a\u0430\u043b\u044c\u043d\u0430\u044f \u0441\u0435\u0442\u044c:", 1)[1]
+        local_block = local_block.split("DNS:", 1)[0]
+        self.assertIn("  IPv6 link-local:  fe80::10/64", local_block)
+        v6_lines = [line for line in local_block.splitlines() if "2001:db8::" in line]
+        self.assertEqual(len(v6_lines), 2)
+        self.assertEqual(v6_lines[0].index("2001:db8::10/64"), v6_lines[1].index("2001:db8::11/128"))
+        self.assertNotIn(", 2001:db8::11", local_block)
+        gateway_lines = [
+            line
+            for line in local_block.splitlines()
+            if line.strip().endswith(("fe80::1", "192.168.1.1"))
+        ]
+        self.assertEqual(len(gateway_lines), 2)
+        self.assertEqual(gateway_lines[0].index("fe80::1"), gateway_lines[1].index("192.168.1.1"))
+
+    def test_dns_servers_and_records_are_split_into_aligned_rows(self):
+        report = _report()
+        report.dns.servers = [
+            {
+                "address": "2a11:6c7:1105:f300::1",
+                "family": 6,
+                "query": {"ok": True, "elapsed_seconds": 0.063, "error_kind": None},
+            },
+            {
+                "address": "192.168.1.1",
+                "family": 4,
+                "query": {"ok": True, "elapsed_seconds": 0.085, "error_kind": None},
+            },
+            {
+                "address": "fec0:0:0:ffff::1",
+                "family": 6,
+                "query": {"ok": False, "elapsed_seconds": 2.0, "error_kind": "timeout"},
+            },
+        ]
+        report.dns.checks = [
+            {
+                "name": "example.com",
+                "type": "A",
+                "ok": True,
+                "addresses": ["8.47.69.0", "8.6.112.0"],
+                "elapsed_seconds": 0.725,
+                "error_kind": None,
+            },
+            {
+                "name": "example.com",
+                "type": "AAAA",
+                "ok": True,
+                "addresses": ["2a06:98c1:3123:8000::", "2a06:98c1:3122:8000::"],
+                "elapsed_seconds": 0.825,
+                "error_kind": None,
+            },
+        ]
+        text = self._render(report)
+        dns_block = text.split("DNS:", 1)[1].split("\u0412\u043d\u0435\u0448\u043d\u0438\u0435 \u0430\u0434\u0440\u0435\u0441\u0430:", 1)[0]
+        server_lines = [
+            line
+            for line in dns_block.splitlines()
+            if any(address in line for address in ("2a11:6c7:1105:f300::1", "192.168.1.1", "fec0:0:0:ffff::1"))
+        ]
+        self.assertEqual(len(server_lines), 3)
+        self.assertIn("\u043e\u0442\u0432\u0435\u0447\u0430\u0435\u0442, 63 ms", server_lines[0])
+        self.assertIn("\u043e\u0442\u0432\u0435\u0447\u0430\u0435\u0442, 85 ms", server_lines[1])
+        self.assertIn("\u043d\u0435 \u043e\u0442\u0432\u0435\u0447\u0430\u0435\u0442: \u0442\u0430\u0439\u043c\u0430\u0443\u0442", server_lines[2])
+        status_positions = [
+            line.index("\u043d\u0435 \u043e\u0442\u0432\u0435\u0447\u0430\u0435\u0442")
+            if "\u043d\u0435 \u043e\u0442\u0432\u0435\u0447\u0430\u0435\u0442" in line
+            else line.index("\u043e\u0442\u0432\u0435\u0447\u0430\u0435\u0442")
+            for line in server_lines
+        ]
+        self.assertEqual(len(set(status_positions)), 1)
+        record_lines = [line for line in dns_block.splitlines() if line.strip().startswith("example.com")]
+        self.assertEqual(len(record_lines), 2)
+        self.assertEqual(
+            re.split(r"\s{2,}", record_lines[0].strip()),
+            ["example.com", "A", "8.47.69.0, 8.6.112.0", "725 ms"],
+        )
+        self.assertEqual(
+            re.split(r"\s{2,}", record_lines[1].strip()),
+            ["example.com", "AAAA", "2a06:98c1:3123:8000::, 2a06:98c1:3122:8000::", "825 ms"],
+        )
 
 
 if __name__ == "__main__":

@@ -97,6 +97,32 @@ def _format_address(entry: Dict[str, Any]) -> str:
     return "%s/%s" % (address, prefix)
 
 
+def _render_columns(rows: List[List[str]], indent: str = "", gap: str = "  ") -> List[str]:
+    if not rows:
+        return []
+    widths: List[int] = []
+    for row in rows:
+        for index in range(len(row) - 1):
+            while len(widths) <= index:
+                widths.append(0)
+            widths[index] = max(widths[index], len(row[index]))
+    lines: List[str] = []
+    for row in rows:
+        cells: List[str] = []
+        for index, cell in enumerate(row):
+            if index < len(row) - 1:
+                cells.append(cell.ljust(widths[index]))
+            else:
+                cells.append(cell)
+        lines.append(indent + gap.join(cells).rstrip())
+    return lines
+
+
+def _append_group(rows: List[List[str]], label: str, values: List[str]) -> None:
+    for index, value in enumerate(values):
+        rows.append([label if index == 0 else "", value])
+
+
 def _interface_summary(iface: Dict[str, Any]) -> str:
     parts: List[str] = []
     for entry in iface.get("ipv4") or []:
@@ -126,14 +152,20 @@ def _render_local(report: Report, verbose: bool) -> List[str]:
     name = primary.get("name") or ""
     mtu = primary.get("mtu") or 0
     if mtu:
-        lines.append(i18n.t("local.interface", name=name, mtu=mtu))
+        interface_value = i18n.t("local.interface_value", name=name, mtu=mtu)
     else:
-        lines.append(i18n.t("local.interface_no_mtu", name=name))
+        interface_value = i18n.t("local.interface_value_no_mtu", name=name)
+
+    rows: List[List[str]] = []
+    _append_group(rows, i18n.t("local.label.interface"), [interface_value])
 
     ipv4_entries = primary.get("ipv4") or []
     if ipv4_entries:
-        value = ", ".join(_format_address(entry) for entry in ipv4_entries)
-        lines.append(i18n.t("local.ipv4", value=value))
+        _append_group(
+            rows,
+            i18n.t("local.label.ipv4"),
+            [_format_address(entry) for entry in ipv4_entries],
+        )
 
     ipv6_entries = primary.get("ipv6") or []
     link_local = [
@@ -142,18 +174,20 @@ def _render_local(report: Report, verbose: bool) -> List[str]:
         if entry.get("link_local") or str(entry.get("address", "")).lower().startswith("fe80:")
     ]
     if link_local:
-        lines.append(i18n.t("local.ipv6_link_local", value=", ".join(link_local)))
+        _append_group(rows, i18n.t("local.label.ipv6_link_local"), link_local)
     global_v6 = [
         _format_address(entry)
         for entry in ipv6_entries
         if not (entry.get("link_local") or str(entry.get("address", "")).lower().startswith("fe80:"))
     ]
     if global_v6:
-        lines.append(i18n.t("local.ipv6", value=", ".join(global_v6)))
+        _append_group(rows, i18n.t("local.label.ipv6"), global_v6)
 
     gateways = primary.get("gateways") or []
     if gateways:
-        lines.append(i18n.t("local.gateway", value=", ".join(gateways)))
+        _append_group(rows, i18n.t("local.label.gateway"), gateways)
+
+    lines.extend(_render_columns(rows, indent="  "))
 
     if verbose:
         others = [item for item in local.interfaces if item is not primary]
@@ -170,47 +204,42 @@ def _render_dns(report: Report) -> List[str]:
     if dns is None:
         return []
     lines = [i18n.t("section.dns")]
+    lines.append(i18n.t("dns.servers"))
     if dns.servers:
-        parts: List[str] = []
+        rows: List[List[str]] = []
         for server in dns.servers:
             query = server.get("query") or {}
             address = server.get("address") or ""
             elapsed = float(query.get("elapsed_seconds") or 0.0)
             if query.get("ok"):
-                parts.append(i18n.t("dns.server_ok", address=address, ms=int(round(elapsed * 1000))))
+                status = i18n.t("dns.server_ok", ms=int(round(elapsed * 1000)))
             else:
                 reason = i18n.error_label(query.get("error_kind"))
-                parts.append(i18n.t("dns.server_fail", address=address, reason=reason))
-        lines.append(i18n.t("dns.servers", value=", ".join(parts)))
+                status = i18n.t("dns.server_fail", reason=reason)
+            rows.append([address, status])
+        lines.extend(_render_columns(rows, indent="    "))
     else:
-        lines.append(i18n.t("dns.servers", value=i18n.t("dns.server_none")))
+        lines.append("    " + i18n.t("dns.server_none"))
 
     checks = dns.checks or []
     if checks:
-        parts = []
-        slowest = 0.0
-        name = checks[0].get("name") or ""
+        lines.append(i18n.t("dns.names"))
+        rows = []
         for check in checks:
+            name = check.get("name") or ""
             qtype = check.get("type") or ""
             elapsed = float(check.get("elapsed_seconds") or 0.0)
-            if elapsed > slowest:
-                slowest = elapsed
             if check.get("ok"):
-                addresses = ", ".join(check.get("addresses") or [])
-                parts.append(i18n.t("dns.check_ok", type=qtype, addresses=addresses))
+                result = ", ".join(check.get("addresses") or [])
             elif check.get("error_kind") == "dns_no_address":
-                parts.append(i18n.t("dns.check_no_data", type=qtype))
+                result = i18n.t("dns.check_no_data")
             else:
                 reason = i18n.error_label(check.get("error_kind") or "dns_failed")
-                parts.append(i18n.t("dns.check_fail", type=qtype, reason=reason))
-        lines.append(
-            i18n.t(
-                "dns.names_line",
-                name=name,
-                parts=", ".join(parts),
-                ms=int(round(slowest * 1000)),
+                result = i18n.t("dns.check_fail", reason=reason)
+            rows.append(
+                [name, qtype, result, i18n.t("dns.time", ms=int(round(elapsed * 1000)))]
             )
-        )
+        lines.extend(_render_columns(rows, indent="    "))
     return lines
 
 
