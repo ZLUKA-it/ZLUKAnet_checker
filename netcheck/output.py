@@ -1,5 +1,7 @@
 import json
+import shutil
 import sys
+import textwrap
 from typing import Any, Dict, List, Optional, TextIO
 
 from . import __version__, i18n, platforms
@@ -45,6 +47,50 @@ NOTE_KEYS = (
 )
 
 
+def _terminal_width(stream: TextIO) -> int:
+    isatty = getattr(stream, "isatty", None)
+    try:
+        interactive = bool(isatty and isatty())
+    except (OSError, ValueError):
+        interactive = False
+    if not interactive:
+        return 0
+    try:
+        columns = shutil.get_terminal_size((0, 0)).columns
+    except OSError:
+        return 0
+    return int(columns) if columns >= 20 else 0
+
+
+def _wrap_lines(lines: List[str], width: int) -> List[str]:
+    if width <= 0:
+        return lines
+    wrapped: List[str] = []
+    for line in lines:
+        if len(line) <= width:
+            wrapped.append(line)
+            continue
+        stripped = line.lstrip(" ")
+        indent_len = len(line) - len(stripped)
+        base_indent = " " * indent_len
+        chunks = textwrap.wrap(
+            stripped,
+            width=max(1, width - indent_len),
+            subsequent_indent="  ",
+            break_long_words=True,
+            break_on_hyphens=False,
+        ) or [""]
+        for chunk in chunks:
+            wrapped.append(base_indent + chunk)
+    return wrapped
+
+
+def _write_lines(lines: List[str], stream: TextIO) -> None:
+    prepared = _wrap_lines(lines, _terminal_width(stream))
+    if prepared:
+        stream.write("\n".join(prepared) + "\n")
+
+
 def _format_geo_lines(details: Any, verbose: bool) -> List[str]:
     family = FAMILY_LABEL.get(details.family, "IPv%d" % details.family)
     via = i18n.t("proxy.via") if getattr(details, "via_proxy", False) else ""
@@ -74,18 +120,22 @@ def _render_public(report: Report, show_geo: bool, verbose: bool) -> List[str]:
         family_label = FAMILY_LABEL.get(family, "IPv%d" % family)
         details = report.details(family)
         if details is not None:
-            lines.extend(_format_geo_lines(details, verbose))
-            continue
-        stun_result = report.stun.get(family)
-        if stun_result is not None and stun_result.ok and stun_result.external_ip:
-            lines.append(
-                i18n.t("public.stun_only", family=family_label, ip=stun_result.external_ip)
-            )
-            continue
-        if family == 6:
-            lines.append(i18n.t("public.no_connection", family=family_label))
+            block = _format_geo_lines(details, verbose)
         else:
-            lines.append(i18n.t("public.no_data", family=family_label))
+            stun_result = report.stun.get(family)
+            if stun_result is not None and stun_result.ok and stun_result.external_ip:
+                block = [
+                    i18n.t(
+                        "public.stun_only", family=family_label, ip=stun_result.external_ip
+                    )
+                ]
+            elif family == 6:
+                block = [i18n.t("public.no_connection", family=family_label)]
+            else:
+                block = [i18n.t("public.no_data", family=family_label)]
+        if lines:
+            lines.append("")
+        lines.extend(block)
     return lines
 
 
@@ -205,6 +255,21 @@ def _render_local(report: Report, verbose: bool) -> List[str]:
     return lines
 
 
+def _dns_server_rows(servers: List[Dict[str, Any]]) -> List[List[str]]:
+    rows: List[List[str]] = []
+    for server in servers:
+        query = server.get("query") or {}
+        address = server.get("address") or ""
+        elapsed = float(query.get("elapsed_seconds") or 0.0)
+        if query.get("ok"):
+            status = i18n.t("dns.server_ok", ms=int(round(elapsed * 1000)))
+        else:
+            reason = i18n.error_label(query.get("error_kind"))
+            status = i18n.t("dns.server_fail", reason=reason)
+        rows.append([address, status])
+    return rows
+
+
 def _render_dns(report: Report) -> List[str]:
     dns = report.dns
     if dns is None:
@@ -212,17 +277,7 @@ def _render_dns(report: Report) -> List[str]:
     lines = [i18n.t("section.dns")]
     lines.append(i18n.t("dns.servers"))
     if dns.servers:
-        rows: List[List[str]] = []
-        for server in dns.servers:
-            query = server.get("query") or {}
-            address = server.get("address") or ""
-            elapsed = float(query.get("elapsed_seconds") or 0.0)
-            if query.get("ok"):
-                status = i18n.t("dns.server_ok", ms=int(round(elapsed * 1000)))
-            else:
-                reason = i18n.error_label(query.get("error_kind"))
-                status = i18n.t("dns.server_fail", reason=reason)
-            rows.append([address, status])
+        rows = _dns_server_rows(dns.servers)
         lines.extend(_render_columns(rows, indent="    "))
     else:
         lines.append("    " + i18n.t("dns.server_none"))
@@ -246,6 +301,11 @@ def _render_dns(report: Report) -> List[str]:
                 [name, qtype, result, i18n.t("dns.time", ms=int(round(elapsed * 1000)))]
             )
         lines.extend(_render_columns(rows, indent="    "))
+
+    custom = dns.custom_servers or []
+    if custom:
+        lines.append(i18n.t("dns.custom_servers"))
+        lines.extend(_render_columns(_dns_server_rows(custom), indent="    "))
     return lines
 
 
@@ -286,6 +346,86 @@ def _endpoint_name(name: str) -> str:
     return translated if translated != key else name
 
 
+def https_state_text(result: Any) -> str:
+    family_label = FAMILY_LABEL.get(result.family, "IPv%d" % result.family)
+    state_key = "https.state." + result.state
+    text = i18n.t(state_key)
+    if text == state_key:
+        return i18n.t(
+            "https.state.none",
+            family=family_label,
+            ok=result.ok_count,
+            total=result.total,
+        )
+    return i18n.t(
+        state_key, family=family_label, ok=result.ok_count, total=result.total
+    )
+
+
+def ping_state_text(result: Any) -> str:
+    family_label = FAMILY_LABEL.get(result.family, "IPv%d" % result.family)
+    if result.total == 0:
+        return i18n.t("ping.no_targets", family=family_label)
+    if result.state == "ok":
+        return i18n.t("ping.ok", family=family_label, ok=result.ok, total=result.total)
+    if result.state == "mixed":
+        return i18n.t("ping.mixed", family=family_label, ok=result.ok, total=result.total)
+    if result.state == "all_failed":
+        return i18n.t("ping.all_failed", family=family_label, total=result.total)
+    return i18n.t("ping.unavailable", family=family_label)
+
+
+def all_interface_status_text(status: Optional[str]) -> str:
+    if not status:
+        return i18n.t("alliface.none")
+    key = "alliface.status." + status
+    text = i18n.t(key)
+    return text if text != key else i18n.t("alliface.none")
+
+
+def format_interface_block(
+    iface: Dict[str, Any],
+    dns_servers: Optional[List[str]] = None,
+    indent: str = "  ",
+) -> List[str]:
+    name = iface.get("name") or ""
+    index = iface.get("index") or 0
+    mtu = iface.get("mtu") or 0
+    lines = [
+        indent
+        + i18n.t("interfaces.line", name=name, index=index, mtu=mtu, primary="")
+    ]
+    rows: List[List[str]] = []
+    if iface.get("ipv4"):
+        _append_group(
+            rows,
+            i18n.t("local.label.ipv4"),
+            [_format_address(entry) for entry in iface["ipv4"]],
+        )
+    ipv6 = iface.get("ipv6") or []
+    link_local = [
+        _format_address(entry)
+        for entry in ipv6
+        if entry.get("link_local") or str(entry.get("address", "")).lower().startswith("fe80:")
+    ]
+    if link_local:
+        _append_group(rows, i18n.t("local.label.ipv6_link_local"), link_local)
+    global_v6 = [
+        _format_address(entry)
+        for entry in ipv6
+        if not (entry.get("link_local") or str(entry.get("address", "")).lower().startswith("fe80:"))
+    ]
+    if global_v6:
+        _append_group(rows, i18n.t("local.label.ipv6"), global_v6)
+    if iface.get("gateways"):
+        _append_group(rows, i18n.t("local.label.gateway"), list(iface["gateways"]))
+    if dns_servers is not None:
+        value = ", ".join(dns_servers) if dns_servers else i18n.t("dns.server_none")
+        _append_group(rows, i18n.t("local.label.dns"), [value])
+    lines.extend(_render_columns(rows, indent=indent + "  "))
+    return lines
+
+
 def _render_https(report: Report, verbose: bool) -> List[str]:
     if not report.http:
         return []
@@ -296,16 +436,7 @@ def _render_https(report: Report, verbose: bool) -> List[str]:
             continue
         family_label = FAMILY_LABEL.get(family, "IPv%d" % family)
         via = i18n.t("proxy.via") if getattr(result, "via_proxy", False) else ""
-        state_key = "https.state." + result.state
-        state_text = i18n.t(state_key)
-        if state_text == state_key:
-            state_text = i18n.t(
-                "https.state.none", family=family_label, ok=result.ok_count, total=result.total
-            )
-        else:
-            state_text = i18n.t(
-                state_key, family=family_label, ok=result.ok_count, total=result.total
-            )
+        state_text = https_state_text(result)
         lines.append("  " + state_text + via)
 
         if result.state in ("partial", "dns_problem"):
@@ -407,18 +538,7 @@ def _render_ping(report: Report) -> List[str]:
         result = report.ping.get(family)
         if result is None:
             continue
-        family_label = FAMILY_LABEL.get(family, "IPv%d" % family)
-        if result.total == 0:
-            text = i18n.t("ping.no_targets", family=family_label)
-        elif result.state == "ok":
-            text = i18n.t("ping.ok", family=family_label, ok=result.ok, total=result.total)
-        elif result.state == "mixed":
-            text = i18n.t("ping.mixed", family=family_label, ok=result.ok, total=result.total)
-        elif result.state == "all_failed":
-            text = i18n.t("ping.all_failed", family=family_label, total=result.total)
-        else:
-            text = i18n.t("ping.unavailable", family=family_label)
-        lines.append("  " + text)
+        lines.append("  " + ping_state_text(result))
     return lines
 
 
@@ -501,7 +621,12 @@ def render_text(
     for section in sections:
         blocks.append(section)
 
-    out.write("\n\n".join(blocks) + "\n")
+    output_lines: List[str] = []
+    for block in blocks:
+        if output_lines:
+            output_lines.append("")
+        output_lines.extend(block.split("\n"))
+    _write_lines(output_lines, out)
 
 
 def report_to_dict(report: Report, show_geo: bool = True) -> Dict[str, Any]:
@@ -721,6 +846,28 @@ def render_markdown(
                         _md_cell(i18n.t("dns.time", ms=int(round(elapsed * 1000)))),
                     )
                 )
+        custom = dns.custom_servers or []
+        if custom:
+            lines.append("")
+            lines.append("### " + i18n.t("dns.custom_servers").strip().rstrip(":"))
+            lines.append("")
+            lines.append(
+                "| %s | %s |" % (i18n.t("dns.col.server"), i18n.t("dns.col.status"))
+            )
+            lines.append("|---|---|")
+            for server in custom:
+                query = server.get("query") or {}
+                elapsed = float(query.get("elapsed_seconds") or 0.0)
+                if query.get("ok"):
+                    status = i18n.t("dns.server_ok", ms=int(round(elapsed * 1000)))
+                else:
+                    status = i18n.t(
+                        "dns.server_fail",
+                        reason=i18n.error_label(query.get("error_kind")),
+                    )
+                lines.append(
+                    "| %s | %s |" % (_md_cell(server.get("address") or ""), _md_cell(status))
+                )
 
     if report.stun:
         lines.append("")
@@ -858,7 +1005,7 @@ def render_interfaces_text(info: Any, stream: Optional[TextIO] = None) -> None:
     interfaces = info.interfaces if info is not None else []
     if not interfaces:
         lines.append("  " + i18n.t("interfaces.none"))
-        out.write("\n".join(lines) + "\n")
+        _write_lines(lines, out)
         return
     for iface in interfaces:
         name = iface.get("name") or ""
@@ -897,7 +1044,7 @@ def render_interfaces_text(info: Any, stream: Optional[TextIO] = None) -> None:
         if iface.get("gateways"):
             _append_group(rows, i18n.t("local.label.gateway"), list(iface["gateways"]))
         lines.extend(_render_columns(rows, indent="    "))
-    out.write("\n".join(lines) + "\n")
+    _write_lines(lines, out)
 
 
 def render_interfaces_json(info: Any, stream: Optional[TextIO] = None) -> None:
@@ -929,9 +1076,12 @@ def render_all_interfaces_text(
             i18n.t("alliface.col.id"),
             i18n.t("alliface.col.family"),
             i18n.t("alliface.col.local"),
+            i18n.t("alliface.col.gateway"),
             i18n.t("alliface.col.public"),
+            i18n.t("alliface.col.dns"),
             i18n.t("alliface.col.https"),
             i18n.t("alliface.col.icmp"),
+            i18n.t("alliface.col.status"),
         ]
     ]
     for item in summaries:
@@ -953,20 +1103,33 @@ def render_all_interfaces_text(
                 else "%s/%s" % (data.get("ping_ok"), data.get("ping_total"))
             )
             index = item.get("index")
+            gateways = data.get("gateways")
+            if gateways is None:
+                gateways = item.get("gateways") or []
+            dns_servers = data.get("dns_servers")
+            if dns_servers is None:
+                dns_servers = item.get("dns_servers") or []
             rows.append(
                 [
                     name if first else "",
                     str(index) if index else i18n.t("alliface.none"),
                     family_label,
                     data.get("local_address") or i18n.t("alliface.none"),
+                    ", ".join(str(gateway) for gateway in gateways)
+                    if gateways
+                    else i18n.t("alliface.none"),
                     data.get("public_ip") or i18n.t("alliface.none"),
+                    ", ".join(str(server) for server in dns_servers)
+                    if dns_servers
+                    else i18n.t("alliface.none"),
                     https_text,
                     icmp_text,
+                    all_interface_status_text(data.get("status")),
                 ]
             )
             first = False
     lines.extend(_render_columns(rows, indent="  "))
-    out.write("\n".join(lines) + "\n")
+    _write_lines(lines, out)
 
 
 def render_all_interfaces_json(

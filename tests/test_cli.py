@@ -616,6 +616,71 @@ class InterfaceAndExtraTests(_IsolatedConfig):
         self.assertEqual(code, 5)
         self.assertIn("не удалось сохранить", err.getvalue())
 
+    def test_dns_server_and_timeouts_forwarded(self):
+        with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:
+            with redirect_stdout(io.StringIO()):
+                code = cli.main(
+                    [
+                        "--dns-server",
+                        "1.1.1.1",
+                        "8.8.8.8,9.9.9.9",
+                        "--dns-timeout",
+                        "1.5",
+                        "--stun-timeout",
+                        "2.5",
+                    ]
+                )
+        self.assertEqual(code, 0)
+        kwargs = collect.call_args.kwargs
+        self.assertEqual(kwargs["custom_dns_servers"], ["1.1.1.1", "8.8.8.8", "9.9.9.9"])
+        self.assertEqual(kwargs["dns_timeout"], 1.5)
+        self.assertEqual(kwargs["stun_timeout"], 2.5)
+
+    def test_invalid_dns_server(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--dns-server", "not-an-ip"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_invalid_dns_and_stun_timeouts(self):
+        for flag in ("--dns-timeout", "--stun-timeout"):
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    cli.main([flag, "0"])
+            self.assertEqual(ctx.exception.code, 2)
+
+    def test_completion_scripts(self):
+        for shell in ("bash", "zsh", "fish", "powershell"):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["--completion", shell])
+            self.assertEqual(code, 0)
+            self.assertTrue(out.getvalue().strip())
+
+    def test_invalid_completion_shell(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--completion", "cmd"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_watch_conflict_with_json(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--watch", "--json"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_watch_prints_events_and_stops_on_interrupt(self):
+        first = _report(True)
+        second = _report(False)
+        with mock.patch.object(cli, "collect", side_effect=[first, second, KeyboardInterrupt()]):
+            with mock.patch.object(cli.time, "sleep", return_value=None):
+                with redirect_stdout(io.StringIO()) as out:
+                    code = cli.main(["--watch"])
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("Наблюдение запущено", text)
+        self.assertIn("Пропал интернет.", text)
+        self.assertIn("Наблюдение остановлено", text)
+
     def test_save_not_supported_for_list_interfaces(self):
         with redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:

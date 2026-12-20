@@ -1,7 +1,9 @@
 import io
 import json
+import os
 import re
 import unittest
+from unittest import mock
 
 from netcheck import __version__, i18n, output
 from netcheck.models import (
@@ -578,19 +580,85 @@ class MarkdownAndInterfaceTests(unittest.TestCase):
         self.assertIn("Дополнительный ping:", text)
         self.assertIn("example.com", text)
 
+    def test_public_families_separated_by_blank_line(self):
+        report = _report()
+        stream = io.StringIO()
+        output.render_text(report, stream=stream)
+        text = stream.getvalue()
+        self.assertIn("\n\nIPv6:", text)
+        ipv4_pos = text.index("IPv4:")
+        ipv6_pos = text.index("IPv6:")
+        self.assertIn("\n\n", text[ipv4_pos:ipv6_pos])
+
+    def test_dns_custom_servers_rendered(self):
+        report = _report()
+        report.dns = DnsInfo(
+            servers=[],
+            checks=[],
+            system_ok=True,
+            custom_servers=[
+                {
+                    "address": "1.1.1.1",
+                    "family": 4,
+                    "query": {"ok": True, "elapsed_seconds": 0.02, "error_kind": None},
+                }
+            ],
+        )
+        stream = io.StringIO()
+        output.render_text(report, stream=stream)
+        text = stream.getvalue()
+        self.assertIn("указанные серверы:", text)
+        self.assertIn("1.1.1.1", text)
+
+    def test_terminal_width_wrapping(self):
+        info = LocalInfo(
+            primary="Ethernet",
+            interfaces=[
+                {
+                    "name": "Ethernet",
+                    "index": 21,
+                    "mtu": 1500,
+                    "ipv4": [{"address": "192.168.1.104", "prefix": 24}],
+                    "ipv6": [
+                        {
+                            "address": "2a11:6c7:1105:f300:75a3:b728:930a:ca0f",
+                            "prefix": 128,
+                            "link_local": False,
+                        }
+                    ],
+                    "gateways": ["192.168.1.1"],
+                }
+            ],
+            dns_servers=[],
+        )
+        stream = io.StringIO()
+        stream.isatty = lambda: True
+        with mock.patch.object(
+            output.shutil, "get_terminal_size", return_value=os.terminal_size((40, 20))
+        ):
+            output.render_interfaces_text(info, stream=stream)
+        lines = stream.getvalue().splitlines()
+        self.assertTrue(lines)
+        self.assertLessEqual(max(len(line) for line in lines), 40)
+        self.assertIn("930a:ca0f/128", stream.getvalue())
+
     def test_all_interfaces_table_has_id(self):
         summaries = [
             {
                 "name": "Ethernet",
                 "index": 7,
+                "dns_servers": ["192.0.2.53"],
                 "families": {
                     "4": {
                         "local_address": "192.0.2.10",
+                        "gateways": ["192.0.2.1"],
+                        "dns_servers": ["192.0.2.53"],
                         "public_ip": "203.0.113.1",
                         "http_ok": 4,
                         "http_total": 4,
                         "ping_ok": 6,
                         "ping_total": 6,
+                        "status": "online",
                     }
                 },
             }
@@ -601,6 +669,9 @@ class MarkdownAndInterfaceTests(unittest.TestCase):
         self.assertIn("ID", text)
         self.assertIn("Ethernet", text)
         self.assertIn("7", text)
+        self.assertIn("192.0.2.1", text)
+        self.assertIn("192.0.2.53", text)
+        self.assertIn("доступен", text)
 
     def test_interfaces_text_and_json(self):
         info = LocalInfo(

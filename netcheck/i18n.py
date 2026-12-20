@@ -41,6 +41,70 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "{family}: {ip} (STUN, геоданные не получены)",
         "{family}: {ip} (STUN, geo data not received)",
     ),
+    "watch.started": _pack(
+        "Наблюдение запущено. Для остановки нажмите Ctrl+C.",
+        "Watching started. Press Ctrl+C to stop.",
+    ),
+    "watch.stopped": _pack("Наблюдение остановлено.", "Watching stopped."),
+    "watch.internet.appeared": _pack("Появился интернет.", "Internet appeared."),
+    "watch.internet.lost": _pack("Пропал интернет.", "Internet lost."),
+    "watch.internet.restricted": _pack("Интернет ограничен.", "Internet is restricted."),
+    "watch.internet.changed": _pack(
+        "Изменилось состояние интернета: {old} -> {new}",
+        "Internet state changed: {old} -> {new}",
+    ),
+    "watch.verdict.online": _pack("доступен", "available"),
+    "watch.verdict.restricted": _pack("ограничен", "restricted"),
+    "watch.verdict.offline": _pack("недоступен", "unavailable"),
+    "watch.verdict.unknown": _pack("не проверялся", "not checked"),
+    "watch.interface.added": _pack(
+        "Появился интерфейс {name}. Его параметры:",
+        "Interface {name} appeared. Its parameters:",
+    ),
+    "watch.interface.removed": _pack(
+        "Интерфейс {name} пропал.",
+        "Interface {name} disappeared.",
+    ),
+    "watch.interface.changed": _pack(
+        "Изменились настройки интерфейса {name}, его параметры теперь:",
+        "Interface {name} settings changed, its parameters are now:",
+    ),
+    "watch.primary.changed": _pack(
+        "Основной интерфейс изменён: {old} -> {new}",
+        "Primary interface changed: {old} -> {new}",
+    ),
+    "watch.dns.changed": _pack(
+        "Изменились настройки DNS: {old} -> {new}",
+        "DNS settings changed: {old} -> {new}",
+    ),
+    "watch.dns.working": _pack("DNS работает.", "DNS is working."),
+    "watch.dns.failed": _pack("DNS перестал работать.", "DNS stopped working."),
+    "watch.dns_server.changed": _pack(
+        "DNS-сервер {address}: {old} -> {new}",
+        "DNS server {address}: {old} -> {new}",
+    ),
+    "watch.dns_server.ok": _pack("отвечает", "responds"),
+    "watch.dns_server.fail": _pack("не отвечает", "no response"),
+    "watch.public.appeared": _pack(
+        "Появился публичный {family}: {ip}",
+        "Public {family} appeared: {ip}",
+    ),
+    "watch.public.lost": _pack(
+        "Пропал публичный {family}: был {ip}",
+        "Public {family} disappeared: was {ip}",
+    ),
+    "watch.public.changed": _pack(
+        "Изменился публичный {family}: {old} -> {new}",
+        "Public {family} changed: {old} -> {new}",
+    ),
+    "watch.https.changed": _pack(
+        "Изменилось состояние HTTPS ({family}): {old} -> {new}",
+        "HTTPS state changed ({family}): {old} -> {new}",
+    ),
+    "watch.icmp.changed": _pack(
+        "Изменилось состояние ICMP ({family}): {old} -> {new}",
+        "ICMP state changed ({family}): {old} -> {new}",
+    ),
     # sections
     "section.public": _pack("Публичный IP:", "Public IP:"),
     "section.local": _pack("Локальная сеть:", "Local network:"),
@@ -65,9 +129,16 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "alliface.col.id": _pack("ID", "ID"),
     "alliface.col.family": _pack("Семейство", "Family"),
     "alliface.col.local": _pack("Локальный адрес", "Local address"),
+    "alliface.col.gateway": _pack("Шлюз", "Gateway"),
     "alliface.col.public": _pack("Публичный IP", "Public IP"),
+    "alliface.col.dns": _pack("DNS", "DNS"),
     "alliface.col.https": _pack("HTTPS", "HTTPS"),
     "alliface.col.icmp": _pack("ICMP", "ICMP"),
+    "alliface.col.status": _pack("Статус", "Status"),
+    "alliface.status.online": _pack("доступен", "available"),
+    "alliface.status.restricted": _pack("ограничен", "restricted"),
+    "alliface.status.offline": _pack("недоступен", "unavailable"),
+    "alliface.status.unknown": _pack("-", "-"),
     "alliface.none": _pack("-", "-"),
     # local
     "local.label.interface": _pack("интерфейс:", "interface:"),
@@ -75,6 +146,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "local.label.ipv6_link_local": _pack("IPv6 link-local:", "IPv6 link-local:"),
     "local.label.ipv6": _pack("IPv6:", "IPv6:"),
     "local.label.gateway": _pack("шлюз:", "gateway:"),
+    "local.label.dns": _pack("DNS:", "DNS:"),
     "local.interface_value": _pack("{name} (MTU {mtu})", "{name} (MTU {mtu})"),
     "local.interface_value_no_mtu": _pack("{name}", "{name}"),
     "local.no_data": _pack(
@@ -88,6 +160,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "local.other_gateway": _pack("шлюз {value}", "gateway {value}"),
     # dns
     "dns.servers": _pack("  серверы:", "  servers:"),
+    "dns.custom_servers": _pack("  указанные серверы:", "  specified servers:"),
     "dns.names": _pack("  имена:", "  names:"),
     "dns.col.server": _pack("Сервер", "Server"),
     "dns.col.status": _pack("Статус", "Status"),
@@ -308,6 +381,18 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "--save не поддерживается вместе с --list-interfaces и --all-interfaces",
         "--save is not supported with --list-interfaces or --all-interfaces",
     ),
+    "cli.error_dns_server": _pack(
+        "некорректный IP-адрес для --dns-server: {value}",
+        "invalid IP address for --dns-server: {value}",
+    ),
+    "cli.error_completion": _pack(
+        "неподдерживаемая оболочка для --completion: {value} (доступно: bash, zsh, fish, powershell)",
+        "unsupported shell for --completion: {value} (available: bash, zsh, fish, powershell)",
+    ),
+    "cli.error_watch_conflict": _pack(
+        "--watch не сочетается с --json, --save, --list-interfaces, --all-interfaces и --completion",
+        "--watch cannot be used with --json, --save, --list-interfaces, --all-interfaces, or --completion",
+    ),
     "cli.suggestion": _pack(
         "\nвозможно, вы имели в виду: {options}",
         "\ndid you mean: {options}",
@@ -338,6 +423,26 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "сохранить отчёт в файл (.txt, .json, .md)",
         "save the report to a file (.txt, .json, .md)",
     ),
+    "cli.watch": _pack(
+        "наблюдать за изменениями сети до Ctrl+C",
+        "watch for network changes until Ctrl+C",
+    ),
+    "cli.dns_server": _pack(
+        "дополнительно проверить DNS-сервер (можно несколько значений и повторов)",
+        "additionally check a DNS server (multiple values and repeats allowed)",
+    ),
+    "cli.dns_timeout": _pack(
+        "таймаут DNS-запроса в секундах (по умолчанию 2)",
+        "DNS request timeout in seconds (default 2)",
+    ),
+    "cli.stun_timeout": _pack(
+        "таймаут STUN-запроса в секундах (по умолчанию 3)",
+        "STUN request timeout in seconds (default 3)",
+    ),
+    "cli.completion": _pack(
+        "вывести автодополнение для bash, zsh, fish или powershell",
+        "print shell completion for bash, zsh, fish, or powershell",
+    ),
     "cli.update": _pack("обновить до последней версии", "update to the latest version"),
     "cli.versions": _pack("показать доступные версии", "list available versions"),
     "cli.epilog": _pack(
@@ -357,10 +462,13 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --all-interfaces    сводка по всем интерфейсам
   netcheck --check-url URL     дополнительная проверка URL
   netcheck --check-ping HOST   дополнительный ping узла
+  netcheck --dns-server IP     проверка DNS-сервера
+  netcheck --watch             наблюдение за изменениями
   netcheck --save report.md    сохранить отчёт в файл
+  netcheck --completion bash   автодополнение для оболочки
 
   netcheck update              обновить до последней версии
-  netcheck update 0.2.2        установить указанную версию
+  netcheck update 0.2.3        установить указанную версию
   netcheck update --check      только проверить наличие обновления
   netcheck versions            список доступных версий
 
@@ -387,10 +495,13 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --all-interfaces    summary for every interface
   netcheck --check-url URL     additional URL check
   netcheck --check-ping HOST   additional host ping
+  netcheck --dns-server IP     check a DNS server
+  netcheck --watch             watch for network changes
   netcheck --save report.md    save the report to a file
+  netcheck --completion bash   shell completion
 
   netcheck update              update to the latest version
-  netcheck update 0.2.2        install the specified version
+  netcheck update 0.2.3        install the specified version
   netcheck update --check      only check for an update
   netcheck versions            list available versions
 
@@ -405,7 +516,7 @@ exit codes:
     "cli.update_epilog": _pack(
         """примеры:
   netcheck update                 обновить до последней версии
-  netcheck update 0.2.2           установить версию 0.2.2
+  netcheck update 0.2.3           установить версию 0.2.3
   netcheck update --check         узнать, есть ли обновление
   netcheck update --force         переустановить текущую версию
   netcheck update --pre           учитывать пререлизы
@@ -418,7 +529,7 @@ exit codes:
   4  ошибка сети или несовпадение SHA-256""",
         """examples:
   netcheck update                 update to the latest version
-  netcheck update 0.2.2           install version 0.2.2
+  netcheck update 0.2.3           install version 0.2.3
   netcheck update --check         check whether an update is available
   netcheck update --force         reinstall the current version
   netcheck update --pre           include pre-releases
@@ -470,7 +581,7 @@ exit codes:
     ),
     # commands
     "cmd.update.description": _pack("Обновление netcheck из GitHub Releases.", "Update netcheck from GitHub Releases."),
-    "cmd.update.version": _pack("установить указанную версию, например 0.2.2", "install the specified version, e.g. 0.2.2"),
+    "cmd.update.version": _pack("установить указанную версию, например 0.2.3", "install the specified version, e.g. 0.2.3"),
     "cmd.update.check": _pack("только проверить наличие обновления", "only check for an update"),
     "cmd.update.force": _pack("переустановить, даже если версия совпадает", "reinstall even if the version matches"),
     "cmd.update.pre": _pack("учитывать пререлизы", "include pre-releases"),

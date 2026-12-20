@@ -67,7 +67,7 @@ netcheck
 Вы увидите вывод в похожем формате:
 
 ```
-ZLUKA NetChecker 0.2.2 (Windows)
+ZLUKA NetChecker 0.2.3 (Windows)
 
 IPv4: 203.0.113.10
   ASN: AS64500
@@ -95,15 +95,15 @@ IPv6: 2001:db8::1
 
 Локальная сеть:
   интерфейс:        Ethernet (MTU 1500)
-  IPv4:             192.0.2.20/24
+  IPv4:             192.0.2.30/24
   IPv6 link-local:  fe80::1/64
   IPv6:             2001:db8:1::10/64
-  шлюз:             192.0.2.2
+  шлюз:             192.0.2.3
                     fe80::1
 
 DNS:
   серверы:
-    192.0.2.2      отвечает, 12 ms
+    192.0.2.3      отвечает, 12 ms
     2001:db8:1::1  отвечает, 18 ms
   имена:
     example.com  A     93.184.216.34                             25 ms
@@ -144,7 +144,12 @@ ICMP:
 | `netcheck --all-interfaces` | краткая проверка по всем интерфейсам |
 | `netcheck --check-url URL` | дополнительно проверить свой URL |
 | `netcheck --check-ping HOST` | дополнительно пропинговать узел |
+| `netcheck --dns-server IP` | проверить указанный DNS-сервер |
 | `netcheck --save report.md` | сохранить отчёт в файл |
+| `netcheck --watch` | наблюдать за изменениями сети до Ctrl+C |
+| `netcheck --dns-timeout SEC` | таймаут DNS-запроса, по умолчанию 2 секунды |
+| `netcheck --stun-timeout SEC` | таймаут STUN-запроса, по умолчанию 3 секунды |
+| `netcheck --completion SHELL` | автодополнение для bash, zsh, fish или powershell |
 | `netcheck --lang en` | переключить язык на английский |
 | `netcheck --help` | все параметры |
 
@@ -160,6 +165,38 @@ ICMP:
 
 `--save` выбирает формат по расширению: `.txt`, `.json` или `.md`. Если файл сохранить
 не удалось, программа завершается с кодом `5`.
+
+`--dns-server` принимает один или несколько IP-адресов и показывает результат запроса к
+каждому из них в разделе DNS.
+
+`--all-interfaces` показывает шлюз, DNS-серверы и состояние (`доступен`, `ограничен` или
+`недоступен`) для каждого интерфейса.
+
+`--watch` запускает бесконечное наблюдение до нажатия Ctrl+C. Программа сообщает о
+появлении и пропаже интернета, изменении интерфейсов и их параметров (адреса, шлюзы,
+MTU, DNS), публичных IP-адресов, состояния HTTPS, ICMP и DNS. Останов по Ctrl+C
+завершает программу с кодом `0`.
+
+Автодополнение можно вывести для нужной оболочки:
+
+```sh
+netcheck --completion bash
+netcheck --completion zsh
+netcheck --completion fish
+netcheck --completion powershell
+```
+
+Например, для PowerShell в Windows:
+
+```powershell
+netcheck --completion powershell | Out-File -Append -Encoding utf8 $PROFILE
+```
+
+Для bash и zsh можно выполнить `eval "$(netcheck --completion bash)"` или
+`eval "$(netcheck --completion zsh)"` после загрузки автодополнения оболочки, для fish:
+`netcheck --completion fish | source`.
+
+Длинные строки в текстовом выводе автоматически переносятся по ширине терминала.
 
 Язык интерфейса запоминается после первого запуска, его можно сменить через `--lang ru|en|auto`.
 
@@ -206,7 +243,7 @@ netcheck --version       # какая версия установлена
 Можно поставить конкретную версию, в том числе более старую:
 
 ```sh
-netcheck update 0.2.2
+netcheck update 0.2.3
 ```
 
 Посмотреть, какие версии вообще доступны:

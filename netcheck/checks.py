@@ -101,11 +101,23 @@ def _build_ping(family: int, targets: List[Dict[str, Any]]) -> FamilyPing:
 
 
 def _local_and_dns(
-    use_dns: bool, bind: Optional[InterfaceBinding] = None
+    use_dns: bool,
+    bind: Optional[InterfaceBinding] = None,
+    dns_timeout: float = dnscheck.DNS_TIMEOUT,
+    custom_servers: Optional[Sequence[str]] = None,
 ) -> Tuple[Optional[LocalInfo], Optional[DnsInfo]]:
     local = localinfo.collect_local()
     servers = list(local.dns_servers) if local is not None else []
-    dns_info = dnscheck.check_dns(servers, bind=bind) if use_dns else None
+    custom = list(custom_servers or [])
+    dns_info: Optional[DnsInfo] = None
+    if use_dns or custom:
+        dns_info = dnscheck.check_dns(
+            servers if use_dns else [],
+            timeout=dns_timeout,
+            bind=bind,
+            custom_servers=custom,
+            check_names=use_dns,
+        )
     return local, dns_info
 
 
@@ -135,6 +147,9 @@ def collect(
     bind: Optional[InterfaceBinding] = None,
     check_urls: Optional[Sequence[str]] = None,
     check_pings: Optional[Sequence[str]] = None,
+    dns_timeout: float = dnscheck.DNS_TIMEOUT,
+    stun_timeout: float = STUN_TIMEOUT,
+    custom_dns_servers: Optional[Sequence[str]] = None,
 ) -> Report:
     selected = tuple(families)
     geo_enabled = bool(use_geo and use_http)
@@ -155,7 +170,11 @@ def collect(
         extra_ping_futures: Dict[Tuple[str, int], Any] = {}
         extra_ping_items: List[Tuple[str, int]] = []
         local_future = (
-            pool.submit(_local_and_dns, use_dns, bind) if (use_local or use_dns) else None
+            pool.submit(
+                _local_and_dns, use_dns, bind, dns_timeout, custom_dns_servers
+            )
+            if (use_local or use_dns or custom_dns_servers)
+            else None
         )
 
         if use_http:
@@ -197,7 +216,7 @@ def collect(
         if use_stun:
             for family in selected:
                 stun_futures[family] = pool.submit(
-                    stun.check_stun, family, STUN_TIMEOUT, stun.STUN_SERVERS, bind
+                    stun.check_stun, family, stun_timeout, stun.STUN_SERVERS, bind
                 )
 
         if use_ping:
@@ -264,7 +283,7 @@ def collect(
             local, dns_info = local_future.result()
             if use_local:
                 report.local = local
-            if use_dns:
+            if use_dns or custom_dns_servers:
                 report.dns = dns_info
 
     report.verdict, report.internet, report.issues = verdict_module.evaluate(
@@ -354,19 +373,44 @@ def collect_interface_summaries(
                         outcome = ping_tasks[(bind.name, family, host)].result()
                         if outcome.get("ok"):
                             ping_ok += 1
+                if http_result is not None:
+                    if http_result.ok_count > 0:
+                        status = "online"
+                    elif ping_ok > 0:
+                        status = "restricted"
+                    else:
+                        status = "offline"
+                elif use_ping:
+                    status = "online" if ping_ok > 0 else "offline"
+                else:
+                    status = "unknown"
+                gateways = [
+                    str(gateway)
+                    for gateway in (iface.get("gateways") or [])
+                    if (":" in str(gateway)) == (family == 6)
+                ]
+                dns_for_family = [
+                    server
+                    for server in (local.dns_servers if local is not None else [])
+                    if (":" in server) == (family == 6)
+                ]
                 families_report[str(family)] = {
                     "local_address": bind.source_for(family),
+                    "gateways": gateways,
+                    "dns_servers": dns_for_family,
                     "public_ip": public_ip,
                     "http_ok": http_result.ok_count if http_result is not None else None,
                     "http_total": http_result.total if http_result is not None else None,
                     "http_state": http_result.state if http_result is not None else None,
                     "ping_ok": ping_ok if use_ping else None,
                     "ping_total": ping_total if use_ping else None,
+                    "status": status,
                 }
             summaries.append(
                 {
                     "name": bind.name,
                     "index": bind.index,
+                    "dns_servers": list(local.dns_servers),
                     "families": families_report,
                 }
             )

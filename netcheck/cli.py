@@ -4,11 +4,12 @@ import ipaddress
 import json
 import os
 import sys
+import time
 import traceback
 import urllib.parse
 from typing import List, Optional, Sequence, Tuple
 
-from . import __version__, binding, i18n, localinfo
+from . import __version__, binding, completion, i18n, localinfo, watch
 from . import update as updater
 from .checks import collect, collect_interface_summaries
 from .models import SCHEMA_VERSION
@@ -51,7 +52,12 @@ LONG_OPTIONS = (
     "all-interfaces",
     "check-url",
     "check-ping",
+    "dns-server",
+    "dns-timeout",
+    "stun-timeout",
     "save",
+    "watch",
+    "completion",
     "verbose",
     "json",
     "debug",
@@ -218,9 +224,41 @@ def build_parser() -> argparse.ArgumentParser:
         help=i18n.t("cli.check_ping"),
     )
     parser.add_argument(
+        "--dns-server",
+        action="append",
+        nargs="+",
+        default=[],
+        metavar="IP",
+        help=i18n.t("cli.dns_server"),
+    )
+    parser.add_argument(
+        "--dns-timeout",
+        type=float,
+        default=2.0,
+        metavar="SEC",
+        help=i18n.t("cli.dns_timeout"),
+    )
+    parser.add_argument(
+        "--stun-timeout",
+        type=float,
+        default=3.0,
+        metavar="SEC",
+        help=i18n.t("cli.stun_timeout"),
+    )
+    parser.add_argument(
         "--save",
         metavar="FILE",
         help=i18n.t("cli.save"),
+    )
+    parser.add_argument(
+        "--watch",
+        action="store_true",
+        help=i18n.t("cli.watch"),
+    )
+    parser.add_argument(
+        "--completion",
+        metavar="SHELL",
+        help=i18n.t("cli.completion"),
     )
     parser.add_argument("-v", "--verbose", action="store_true", help=i18n.t("cli.verbose"))
     parser.add_argument("-j", "--json", action="store_true", help=i18n.t("cli.json"))
@@ -479,6 +517,23 @@ def _parse_check_pings(
     return hosts
 
 
+def _parse_dns_servers(
+    parser: argparse.ArgumentParser, values: Sequence[str]
+) -> List[str]:
+    servers: List[str] = []
+    for raw in _flatten_values(values):
+        for part in str(raw).split(","):
+            text = part.strip()
+            try:
+                address = ipaddress.ip_address(text)
+            except ValueError:
+                parser.error(i18n.t("cli.error_dns_server", value=part))
+            rendered = str(address)
+            if rendered not in servers:
+                servers.append(rendered)
+    return servers
+
+
 def _save_format(parser: argparse.ArgumentParser, path: str) -> str:
     extension = os.path.splitext(path)[1].lower()
     mapping = {".txt": "txt", ".json": "json", ".md": "md"}
@@ -502,6 +557,37 @@ def _write_report_file(
             render_markdown(report, show_geo=show_geo, verbose=verbose, stream=handle)
         else:
             render_text(report, show_geo=show_geo, verbose=verbose, stream=handle)
+
+
+def _collect_report(
+    args: argparse.Namespace,
+    families: Sequence[int],
+    bind: object,
+    ping_targets: Sequence[str],
+    check_urls: Sequence[str],
+    check_pings: Sequence[str],
+    custom_dns_servers: Sequence[str],
+) -> object:
+    return collect(
+        families,
+        http_timeout=args.http_timeout,
+        ping_timeout=args.ping_timeout,
+        use_http=not args.no_http,
+        use_ping=not args.no_ping,
+        use_geo=not args.no_geo,
+        use_local=not args.no_local,
+        use_dns=not args.no_dns,
+        use_stun=not args.no_stun,
+        ping_targets=list(ping_targets) or None,
+        verbose=args.verbose,
+        use_proxy=not args.no_proxy,
+        bind=bind,
+        check_urls=list(check_urls) or None,
+        check_pings=list(check_pings) or None,
+        dns_timeout=args.dns_timeout,
+        stun_timeout=args.stun_timeout,
+        custom_dns_servers=list(custom_dns_servers) or None,
+    )
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -548,9 +634,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             child.append("--debug")
         return _run_command("versions", child)
 
+    if args.completion is not None:
+        shell = str(args.completion).strip().lower()
+        if shell not in completion.SHELLS:
+            parser.error(i18n.t("cli.error_completion", value=args.completion))
+        sys.stdout.write(completion.script(shell))
+        return EXIT_OK
+
     if args.no_http and args.no_ping:
         parser.error(i18n.t("cli.conflict_http_ping"))
-    if not (args.http_timeout > 0) or not (args.ping_timeout > 0):
+    if not (
+        args.http_timeout > 0
+        and args.ping_timeout > 0
+        and args.dns_timeout > 0
+        and args.stun_timeout > 0
+    ):
         parser.error(i18n.t("cli.error_timeouts"))
     list_requested = bool(
         args.list_interfaces
@@ -560,6 +658,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error(i18n.t("cli.error_interface_conflict"))
     if args.save and (list_requested or args.all_interfaces):
         parser.error(i18n.t("cli.error_save_mode"))
+    if args.watch and (args.json or args.save or list_requested or args.all_interfaces):
+        parser.error(i18n.t("cli.error_watch_conflict"))
 
     save_kind = _save_format(parser, args.save) if args.save else None
 
@@ -590,6 +690,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ping_targets = _parse_ping_targets(parser, args.ping_target)
     check_urls = _parse_check_urls(parser, args.check_url)
     check_pings = _parse_check_pings(parser, args.check_ping)
+    custom_dns_servers = _parse_dns_servers(parser, args.dns_server)
     families = _families(args)
 
     bind = None
@@ -600,23 +701,68 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             parser.error(i18n.t("cli.error_interface", value=args.interface))
         bind = binding.make_binding(selected)
 
+    show_geo = not args.no_geo and not args.no_http
+
+    if args.watch:
+        print(i18n.t("watch.started"), flush=True)
+        previous_report = None
+        try:
+            while True:
+                cycle_started = time.perf_counter()
+                try:
+                    current_report = _collect_report(
+                        args,
+                        families,
+                        bind,
+                        ping_targets,
+                        check_urls,
+                        check_pings,
+                        custom_dns_servers,
+                    )
+                except KeyboardInterrupt:
+                    raise
+                except Exception as exc:
+                    if args.debug:
+                        traceback.print_exc()
+                    print(
+                        i18n.t("error.internal", error=str(exc)),
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    current_report = None
+                if current_report is not None:
+                    if previous_report is None:
+                        render_text(
+                            current_report,
+                            show_geo=show_geo,
+                            verbose=args.verbose,
+                        )
+                        sys.stdout.flush()
+                    else:
+                        events = watch.diff_reports(previous_report, current_report)
+                        stamp = time.strftime("%H:%M:%S")
+                        for event in events:
+                            lines = event.split("\n")
+                            print("[%s] %s" % (stamp, lines[0]), flush=True)
+                            for line in lines[1:]:
+                                print(line, flush=True)
+                    previous_report = current_report
+                remaining = watch.WATCH_INTERVAL - (time.perf_counter() - cycle_started)
+                if remaining > 0:
+                    time.sleep(remaining)
+        except KeyboardInterrupt:
+            print(i18n.t("watch.stopped"))
+            return EXIT_OK
+
     try:
-        report = collect(
+        report = _collect_report(
+            args,
             families,
-            http_timeout=args.http_timeout,
-            ping_timeout=args.ping_timeout,
-            use_http=not args.no_http,
-            use_ping=not args.no_ping,
-            use_geo=not args.no_geo,
-            use_local=not args.no_local,
-            use_dns=not args.no_dns,
-            use_stun=not args.no_stun,
-            ping_targets=ping_targets or None,
-            verbose=args.verbose,
-            use_proxy=not args.no_proxy,
-            bind=bind,
-            check_urls=check_urls or None,
-            check_pings=check_pings or None,
+            bind,
+            ping_targets,
+            check_urls,
+            check_pings,
+            custom_dns_servers,
         )
     except KeyboardInterrupt:
         print(i18n.t("error.interrupted"), file=sys.stderr)
@@ -626,8 +772,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             traceback.print_exc()
         print(i18n.t("error.internal", error=str(exc)), file=sys.stderr)
         return EXIT_INTERNAL
-
-    show_geo = not args.no_geo and not args.no_http
 
     if args.json:
         render_json(report, show_geo=show_geo)

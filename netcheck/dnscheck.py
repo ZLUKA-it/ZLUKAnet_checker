@@ -223,26 +223,47 @@ def check_dns(
     servers: Optional[List[str]] = None,
     timeout: float = DNS_TIMEOUT,
     bind: Optional[binding.InterfaceBinding] = None,
+    custom_servers: Optional[List[str]] = None,
+    check_names: bool = True,
 ) -> DnsInfo:
     server_list: List[str] = []
     for address in servers or []:
         if address and address not in server_list:
             server_list.append(address)
+    custom_list: List[str] = []
+    for address in custom_servers or []:
+        if address and address not in custom_list:
+            custom_list.append(address)
 
     tasks: List[Tuple[str, str]] = [(SYSTEM_CHECK_NAME, "A"), (SYSTEM_CHECK_NAME, "AAAA")]
     server_results: List[Dict[str, Any]] = []
+    custom_results: List[Dict[str, Any]] = []
     check_results: List[Dict[str, Any]] = []
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         server_futures = [
             pool.submit(check_dns_server, address, timeout, bind) for address in server_list
         ]
-        check_futures = [pool.submit(check_system_name, name, qtype, timeout) for name, qtype in tasks]
+        custom_futures = [
+            pool.submit(check_dns_server, address, timeout, bind) for address in custom_list
+        ]
+        check_futures = (
+            [pool.submit(check_system_name, name, qtype, timeout) for name, qtype in tasks]
+            if check_names
+            else []
+        )
         for future in server_futures:
             try:
                 server_results.append(future.result())
             except Exception:
                 server_results.append(
+                    {"address": "", "family": None, "query": {"ok": False, "elapsed_seconds": 0.0, "error_kind": "network_error"}}
+                )
+        for future in custom_futures:
+            try:
+                custom_results.append(future.result())
+            except Exception:
+                custom_results.append(
                     {"address": "", "family": None, "query": {"ok": False, "elapsed_seconds": 0.0, "error_kind": "network_error"}}
                 )
         for future in check_futures:
@@ -260,4 +281,9 @@ def check_dns(
                     }
                 )
     system_ok = any(entry.get("ok") for entry in check_results)
-    return DnsInfo(servers=server_results, checks=check_results, system_ok=system_ok)
+    return DnsInfo(
+        servers=server_results,
+        checks=check_results,
+        system_ok=system_ok,
+        custom_servers=custom_results,
+    )

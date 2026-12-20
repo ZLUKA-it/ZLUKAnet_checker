@@ -55,7 +55,7 @@ class CollectTests(unittest.TestCase):
                 dns_servers=["192.0.2.53"],
             )
 
-        def dns(servers=None, timeout=2.0, bind=None):
+        def dns(servers=None, timeout=2.0, bind=None, custom_servers=None, check_names=True):
             return DnsInfo(servers=[], checks=[], system_ok=True)
 
         def stun_check(family, timeout=3.0, servers=None, bind=None):

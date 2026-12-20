@@ -188,6 +188,7 @@ class DnsInfo:
     servers: List[Dict[str, Any]] = field(default_factory=list)
     checks: List[Dict[str, Any]] = field(default_factory=list)
     system_ok: bool = False
+    custom_servers: List[Dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -196,6 +197,7 @@ class DnsInfo:
                 "ok": self.system_ok,
                 "checks": self.checks,
             },
+            "custom_servers": self.custom_servers,
         }
 
 
