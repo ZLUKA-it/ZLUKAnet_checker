@@ -926,6 +926,7 @@ def render_all_interfaces_text(
     rows: List[List[str]] = [
         [
             i18n.t("alliface.col.interface"),
+            i18n.t("alliface.col.id"),
             i18n.t("alliface.col.family"),
             i18n.t("alliface.col.local"),
             i18n.t("alliface.col.public"),
@@ -951,9 +952,11 @@ def render_all_interfaces_text(
                 if data.get("ping_ok") is None
                 else "%s/%s" % (data.get("ping_ok"), data.get("ping_total"))
             )
+            index = item.get("index")
             rows.append(
                 [
                     name if first else "",
+                    str(index) if index else i18n.t("alliface.none"),
                     family_label,
                     data.get("local_address") or i18n.t("alliface.none"),
                     data.get("public_ip") or i18n.t("alliface.none"),

@@ -578,6 +578,30 @@ class MarkdownAndInterfaceTests(unittest.TestCase):
         self.assertIn("Дополнительный ping:", text)
         self.assertIn("example.com", text)
 
+    def test_all_interfaces_table_has_id(self):
+        summaries = [
+            {
+                "name": "Ethernet",
+                "index": 7,
+                "families": {
+                    "4": {
+                        "local_address": "192.0.2.10",
+                        "public_ip": "203.0.113.1",
+                        "http_ok": 4,
+                        "http_total": 4,
+                        "ping_ok": 6,
+                        "ping_total": 6,
+                    }
+                },
+            }
+        ]
+        stream = io.StringIO()
+        output.render_all_interfaces_text(summaries, stream=stream)
+        text = stream.getvalue()
+        self.assertIn("ID", text)
+        self.assertIn("Ethernet", text)
+        self.assertIn("7", text)
+
     def test_interfaces_text_and_json(self):
         info = LocalInfo(
             primary="Ethernet",

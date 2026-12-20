@@ -204,6 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check-url",
         action="append",
+        nargs="+",
         default=[],
         metavar="URL",
         help=i18n.t("cli.check_url"),
@@ -211,6 +212,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check-ping",
         action="append",
+        nargs="+",
         default=[],
         metavar="HOST",
         help=i18n.t("cli.check_ping"),
@@ -432,17 +434,34 @@ def _parse_ping_targets(
     return targets
 
 
+def _flatten_values(values: Sequence[object]) -> List[str]:
+    result: List[str] = []
+    for item in values:
+        if isinstance(item, (list, tuple)):
+            result.extend(str(part) for part in item)
+        else:
+            result.append(str(item))
+    return result
+
+
+def _is_http_url(text: str) -> bool:
+    parsed = urllib.parse.urlsplit(text)
+    return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
+
+
 def _parse_check_urls(
     parser: argparse.ArgumentParser, values: Sequence[str]
 ) -> List[str]:
     urls: List[str] = []
-    for value in values:
-        text = str(value).strip()
-        parsed = urllib.parse.urlsplit(text)
-        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
-            parser.error(i18n.t("cli.error_check_url", value=value))
-        if text not in urls:
-            urls.append(text)
+    for raw in _flatten_values(values):
+        text = str(raw).strip()
+        parts = [part.strip() for part in text.split(",") if part.strip()]
+        items = parts if len(parts) > 1 and all(_is_http_url(part) for part in parts) else [text]
+        for item in items:
+            if not _is_http_url(item):
+                parser.error(i18n.t("cli.error_check_url", value=item))
+            if item not in urls:
+                urls.append(item)
     return urls
 
 
@@ -450,12 +469,13 @@ def _parse_check_pings(
     parser: argparse.ArgumentParser, values: Sequence[str]
 ) -> List[str]:
     hosts: List[str] = []
-    for value in values:
-        text = str(value).strip()
-        if not text:
-            parser.error(i18n.t("cli.error_check_ping"))
-        if text not in hosts:
-            hosts.append(text)
+    for raw in _flatten_values(values):
+        for part in str(raw).split(","):
+            text = part.strip()
+            if not text:
+                parser.error(i18n.t("cli.error_check_ping"))
+            if text not in hosts:
+                hosts.append(text)
     return hosts
 
 

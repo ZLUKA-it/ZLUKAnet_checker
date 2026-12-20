@@ -540,6 +540,40 @@ class InterfaceAndExtraTests(_IsolatedConfig):
         self.assertEqual(collect.call_args.kwargs["check_urls"], ["https://example.com"])
         self.assertEqual(collect.call_args.kwargs["check_pings"], ["1.1.1.1"])
 
+    def test_check_url_and_check_ping_multiple_values(self):
+        path = self.tempdir / "report.txt"
+        with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:
+            with redirect_stdout(io.StringIO()):
+                code = cli.main(
+                    [
+                        "-check-ping",
+                        "1.1.1.1",
+                        "8.8.8.8,9.9.9.9",
+                        "--check-url",
+                        "https://example.com",
+                        "https://example.org",
+                        "--check-url",
+                        "https://example.net,https://example.edu",
+                        "--save",
+                        str(path),
+                    ]
+                )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            collect.call_args.kwargs["check_pings"],
+            ["1.1.1.1", "8.8.8.8", "9.9.9.9"],
+        )
+        self.assertEqual(
+            collect.call_args.kwargs["check_urls"],
+            [
+                "https://example.com",
+                "https://example.org",
+                "https://example.net",
+                "https://example.edu",
+            ],
+        )
+        self.assertTrue(path.exists())
+
     def test_invalid_check_url(self):
         with redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:

@@ -62,6 +62,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "alliface.title": _pack("Проверка по интерфейсам:", "Interface checks:"),
     "alliface.empty": _pack("нет интерфейсов для проверки", "no interfaces to check"),
     "alliface.col.interface": _pack("Интерфейс", "Interface"),
+    "alliface.col.id": _pack("ID", "ID"),
     "alliface.col.family": _pack("Семейство", "Family"),
     "alliface.col.local": _pack("Локальный адрес", "Local address"),
     "alliface.col.public": _pack("Публичный IP", "Public IP"),
@@ -326,12 +327,12 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "brief check for every interface",
     ),
     "cli.check_url": _pack(
-        "дополнительно проверить URL (можно несколько раз)",
-        "additionally check a URL (repeatable)",
+        "дополнительно проверить URL (можно несколько значений и повторов)",
+        "additionally check URLs (multiple values and repeats allowed)",
     ),
     "cli.check_ping": _pack(
-        "дополнительно пропинговать узел (можно несколько раз)",
-        "additionally ping a host (repeatable)",
+        "дополнительно пропинговать узлы (можно несколько значений и повторов)",
+        "additionally ping hosts (multiple values and repeats allowed)",
     ),
     "cli.save": _pack(
         "сохранить отчёт в файл (.txt, .json, .md)",
@@ -359,7 +360,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --save report.md    сохранить отчёт в файл
 
   netcheck update              обновить до последней версии
-  netcheck update 0.2.1        установить указанную версию
+  netcheck update 0.2.2        установить указанную версию
   netcheck update --check      только проверить наличие обновления
   netcheck versions            список доступных версий
 
@@ -389,7 +390,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --save report.md    save the report to a file
 
   netcheck update              update to the latest version
-  netcheck update 0.2.1        install the specified version
+  netcheck update 0.2.2        install the specified version
   netcheck update --check      only check for an update
   netcheck versions            list available versions
 
@@ -404,7 +405,7 @@ exit codes:
     "cli.update_epilog": _pack(
         """примеры:
   netcheck update                 обновить до последней версии
-  netcheck update 0.2.1           установить версию 0.2.1
+  netcheck update 0.2.2           установить версию 0.2.2
   netcheck update --check         узнать, есть ли обновление
   netcheck update --force         переустановить текущую версию
   netcheck update --pre           учитывать пререлизы
@@ -417,7 +418,7 @@ exit codes:
   4  ошибка сети или несовпадение SHA-256""",
         """examples:
   netcheck update                 update to the latest version
-  netcheck update 0.2.1           install version 0.2.1
+  netcheck update 0.2.2           install version 0.2.2
   netcheck update --check         check whether an update is available
   netcheck update --force         reinstall the current version
   netcheck update --pre           include pre-releases
@@ -469,7 +470,7 @@ exit codes:
     ),
     # commands
     "cmd.update.description": _pack("Обновление netcheck из GitHub Releases.", "Update netcheck from GitHub Releases."),
-    "cmd.update.version": _pack("установить указанную версию, например 0.2.1", "install the specified version, e.g. 0.2.1"),
+    "cmd.update.version": _pack("установить указанную версию, например 0.2.2", "install the specified version, e.g. 0.2.2"),
     "cmd.update.check": _pack("только проверить наличие обновления", "only check for an update"),
     "cmd.update.force": _pack("переустановить, даже если версия совпадает", "reinstall even if the version matches"),
     "cmd.update.pre": _pack("учитывать пререлизы", "include pre-releases"),
