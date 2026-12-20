@@ -19,7 +19,7 @@ python -m netcheck --json
 python -m unittest discover -s tests -v
 ```
 
-Сейчас это 332 теста: ping-команды для каждой системы, HTTPS с принудительным
+Сейчас это 333 теста: ping-команды для каждой системы, HTTPS с принудительным
 семейством адресов и прокси, разбор геосервисов и DNS/STUN-пакетов, вердикты,
 язык и конфиг, локальная сеть, JSON-схема, разбор аргументов, обновления и
 замена файлов.
@@ -274,12 +274,12 @@ installed}`.
 ## Как выпускается релиз
 
 Версия хранится в одном месте — `netcheck/__init__.py`. Тег должен совпадать с
-ней: для версии `0.1.2` тег ровно `v0.1.2`. `release.yml` проверяет это первым
+ней: для версии `0.1.3` тег ровно `v0.1.3`. `release.yml` проверяет это первым
 шагом и останавливается при расхождении.
 
 ```sh
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.1.3
+git push origin v0.1.3
 ```
 
 Дальше GitHub Actions собирает файлы и публикует релиз. Локально ничего
@@ -378,7 +378,7 @@ macOS; Python 3.9 и 3.12. Запускает тесты, `netcheck --version` �
 
 ```sh
 python -m pip install --force-reinstall --no-deps \
-  https://github.com/ZLUKA-it/ZLUKAnet_checker/releases/latest/download/zlukanet_checker-0.1.2-py3-none-any.whl
+  https://github.com/ZLUKA-it/ZLUKAnet_checker/releases/latest/download/zlukanet_checker-0.1.3-py3-none-any.whl
 ```
 
 ## Ограничения

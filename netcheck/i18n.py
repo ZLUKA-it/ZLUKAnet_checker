@@ -264,7 +264,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --no-proxy          игнорировать системный прокси
 
   netcheck update              обновить до последней версии
-  netcheck update 0.1.2        установить указанную версию
+  netcheck update 0.1.3        установить указанную версию
   netcheck update --check      только проверить наличие обновления
   netcheck versions            список доступных версий
 
@@ -286,7 +286,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --no-proxy          ignore the system proxy
 
   netcheck update              update to the latest version
-  netcheck update 0.1.2        install the specified version
+  netcheck update 0.1.3        install the specified version
   netcheck update --check      only check for an update
   netcheck versions            list available versions
 
@@ -300,7 +300,7 @@ exit codes:
     "cli.update_epilog": _pack(
         """примеры:
   netcheck update                 обновить до последней версии
-  netcheck update 0.1.2           установить версию 0.1.2
+  netcheck update 0.1.3           установить версию 0.1.3
   netcheck update --check         узнать, есть ли обновление
   netcheck update --force         переустановить текущую версию
   netcheck update --pre           учитывать пререлизы
@@ -313,7 +313,7 @@ exit codes:
   4  ошибка сети или несовпадение SHA-256""",
         """examples:
   netcheck update                 update to the latest version
-  netcheck update 0.1.2           install version 0.1.2
+  netcheck update 0.1.3           install version 0.1.3
   netcheck update --check         check whether an update is available
   netcheck update --force         reinstall the current version
   netcheck update --pre           include pre-releases
@@ -349,7 +349,7 @@ exit codes:
     ),
     # commands
     "cmd.update.description": _pack("Обновление netcheck из GitHub Releases.", "Update netcheck from GitHub Releases."),
-    "cmd.update.version": _pack("установить указанную версию, например 0.1.2", "install the specified version, e.g. 0.1.2"),
+    "cmd.update.version": _pack("установить указанную версию, например 0.1.3", "install the specified version, e.g. 0.1.3"),
     "cmd.update.check": _pack("только проверить наличие обновления", "only check for an update"),
     "cmd.update.force": _pack("переустановить, даже если версия совпадает", "reinstall even if the version matches"),
     "cmd.update.pre": _pack("учитывать пререлизы", "include pre-releases"),

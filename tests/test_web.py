@@ -78,6 +78,8 @@ class ClassifyTests(unittest.TestCase):
     def test_tls_errors(self):
         self.assertEqual(web._classify(web.ssl.SSLError("handshake"), "tls"), "tls_error")
         self.assertEqual(web._classify(web.ssl.SSLError("handshake"), "http"), "network_error")
+        cert_error = web.ssl.SSLCertVerificationError(1, "certificate verify failed")
+        self.assertEqual(web._classify(cert_error, "tls"), "tls_cert")
 
     def test_http_parse_errors(self):
         self.assertEqual(web._classify(ValueError("bad status"), "http"), "invalid_response")
@@ -133,6 +135,24 @@ class FetchTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.error_kind, "refused")
         self.assertIsNotNone(result.dns_seconds)
+        self.assertTrue(sock.closed)
+
+    def test_tls_certificate_failure(self):
+        sock = _FakeSocket()
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+        context = mock.Mock()
+        context.wrap_socket.side_effect = web.ssl.SSLCertVerificationError(
+            1, "unable to get local issuer certificate"
+        )
+        with mock.patch.object(proxy, "resolve_proxy", return_value=None):
+            with mock.patch.object(web.socket, "getaddrinfo", return_value=infos):
+                with mock.patch.object(web.socket, "socket", return_value=sock):
+                    with mock.patch.object(web.ssl, "create_default_context", return_value=context):
+                        result = web.fetch("https://1.1.1.1/cdn-cgi/trace", 4, 2.0)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error_kind, "tls_cert")
+        self.assertEqual(result.tls_seconds, 0.0)
+        self.assertTrue(result.error_detail)
         self.assertTrue(sock.closed)
 
     def test_proxy_resolution_failure_is_proxy_error(self):

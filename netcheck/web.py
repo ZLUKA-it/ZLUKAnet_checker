@@ -66,13 +66,13 @@ def _classify(exc: BaseException, stage: str) -> str:
 
     if isinstance(exc, UnicodeError):
         return "dns_failed" if stage == "dns" else "network_error"
-    if isinstance(exc, ValueError):
-        return "invalid_response" if stage == "http" else "network_error"
-
     if isinstance(exc, ssl.SSLCertVerificationError):
         return "tls_cert"
     if isinstance(exc, ssl.SSLError):
         return "tls_error" if stage == "tls" else "network_error"
+
+    if isinstance(exc, ValueError):
+        return "invalid_response" if stage == "http" else "network_error"
 
     if isinstance(exc, (socket.timeout, TimeoutError)):
         if stage == "connect":
