@@ -318,8 +318,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "cli.debug": _pack("показывать трассировку при ошибках", "show traceback on errors"),
     "cli.list_interfaces": _pack("показать сетевые интерфейсы и выйти", "list network interfaces and exit"),
     "cli.interface": _pack(
-        "проверять через указанный интерфейс (имя, индекс или IP)",
-        "check through the specified interface (name, index, or IP)",
+        "проверять через указанный интерфейс (имя, индекс или IP; list — показать список)",
+        "check through the specified interface (name, index, or IP; list — show the list)",
     ),
     "cli.all_interfaces": _pack(
         "краткая проверка по всем интерфейсам",
@@ -351,6 +351,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --no-ping           без ICMP
   netcheck --no-proxy          игнорировать системный прокси
   netcheck --list-interfaces   список сетевых интерфейсов
+  netcheck interfaces list     то же самое командой
   netcheck --interface Ethernet  проверка через интерфейс
   netcheck --all-interfaces    сводка по всем интерфейсам
   netcheck --check-url URL     дополнительная проверка URL
@@ -358,7 +359,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --save report.md    сохранить отчёт в файл
 
   netcheck update              обновить до последней версии
-  netcheck update 0.2.0        установить указанную версию
+  netcheck update 0.2.1        установить указанную версию
   netcheck update --check      только проверить наличие обновления
   netcheck versions            список доступных версий
 
@@ -380,6 +381,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --no-ping           without ICMP
   netcheck --no-proxy          ignore the system proxy
   netcheck --list-interfaces   list network interfaces
+  netcheck interfaces list     same as a command
   netcheck --interface Ethernet  check through an interface
   netcheck --all-interfaces    summary for every interface
   netcheck --check-url URL     additional URL check
@@ -387,7 +389,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --save report.md    save the report to a file
 
   netcheck update              update to the latest version
-  netcheck update 0.2.0        install the specified version
+  netcheck update 0.2.1        install the specified version
   netcheck update --check      only check for an update
   netcheck versions            list available versions
 
@@ -402,7 +404,7 @@ exit codes:
     "cli.update_epilog": _pack(
         """примеры:
   netcheck update                 обновить до последней версии
-  netcheck update 0.2.0           установить версию 0.2.0
+  netcheck update 0.2.1           установить версию 0.2.1
   netcheck update --check         узнать, есть ли обновление
   netcheck update --force         переустановить текущую версию
   netcheck update --pre           учитывать пререлизы
@@ -415,7 +417,7 @@ exit codes:
   4  ошибка сети или несовпадение SHA-256""",
         """examples:
   netcheck update                 update to the latest version
-  netcheck update 0.2.0           install version 0.2.0
+  netcheck update 0.2.1           install version 0.2.1
   netcheck update --check         check whether an update is available
   netcheck update --force         reinstall the current version
   netcheck update --pre           include pre-releases
@@ -426,6 +428,22 @@ exit codes:
   2  invalid arguments
   3  internal error
   4  network error or SHA-256 mismatch""",
+    ),
+    "cli.interfaces_epilog": _pack(
+        """примеры:
+  netcheck interfaces list         список сетевых интерфейсов
+  netcheck interfaces list --json  машинный формат
+
+коды возврата:
+  0  список получен
+  2  ошибка аргументов""",
+        """examples:
+  netcheck interfaces list         list network interfaces
+  netcheck interfaces list --json  machine-readable output
+
+exit codes:
+  0  list received
+  2  invalid arguments""",
     ),
     "cli.versions_epilog": _pack(
         """примеры:
@@ -451,11 +469,13 @@ exit codes:
     ),
     # commands
     "cmd.update.description": _pack("Обновление netcheck из GitHub Releases.", "Update netcheck from GitHub Releases."),
-    "cmd.update.version": _pack("установить указанную версию, например 0.2.0", "install the specified version, e.g. 0.2.0"),
+    "cmd.update.version": _pack("установить указанную версию, например 0.2.1", "install the specified version, e.g. 0.2.1"),
     "cmd.update.check": _pack("только проверить наличие обновления", "only check for an update"),
     "cmd.update.force": _pack("переустановить, даже если версия совпадает", "reinstall even if the version matches"),
     "cmd.update.pre": _pack("учитывать пререлизы", "include pre-releases"),
     "cmd.versions.description": _pack("Список доступных версий в GitHub Releases.", "List available versions in GitHub Releases."),
+    "cmd.interfaces.description": _pack("Сетевые интерфейсы.", "Network interfaces."),
+    "cmd.interfaces.action": _pack("действие: list — показать интерфейсы", "action: list — show interfaces"),
     "cmd.versions.all": _pack("включая пререлизы", "include pre-releases"),
     "cmd.versions.limit": _pack("сколько версий показать", "how many versions to show"),
     # text output for update/versions

@@ -416,6 +416,54 @@ class InterfaceAndExtraTests(_IsolatedConfig):
         self.assertEqual(payload["primary"], "Ethernet")
         self.assertEqual(payload["interfaces"][0]["index"], 7)
 
+    def test_interfaces_list_command_text_and_json(self):
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["interfaces", "list"])
+        self.assertEqual(code, 0)
+        self.assertIn("Ethernet", out.getvalue())
+        self.assertIn("192.0.2.10/24", out.getvalue())
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["interfaces", "list", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["schema"], 1)
+        self.assertEqual(payload["primary"], "Ethernet")
+        self.assertEqual(payload["interfaces"], self._local().interfaces)
+
+    def test_interfaces_command_single_dash_alias(self):
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["-interfaces", "list"])
+        self.assertEqual(code, 0)
+        self.assertIn("Ethernet", out.getvalue())
+
+    def test_interfaces_command_requires_valid_action(self):
+        for argv in (["interfaces"], ["interfaces", "other"]):
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    cli.main(argv)
+            self.assertEqual(ctx.exception.code, 2)
+
+    def test_interface_list_alias_text(self):
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["-interface", "list"])
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("Ethernet", text)
+        self.assertIn("индекс 7", text)
+
+    def test_interface_list_alias_json(self):
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["--interface", "list", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["primary"], "Ethernet")
+        self.assertEqual(payload["interfaces"][0]["index"], 7)
+
     def test_interface_binding_is_forwarded(self):
         with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
             with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:

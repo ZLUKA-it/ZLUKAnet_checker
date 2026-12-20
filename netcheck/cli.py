@@ -31,7 +31,7 @@ EXIT_NETWORK = 4
 EXIT_SAVE = 5
 EXIT_INTERRUPTED = 130
 
-COMMANDS = ("update", "versions")
+COMMANDS = ("update", "versions", "interfaces")
 LANGUAGES = ("ru", "en", "auto")
 
 
@@ -244,7 +244,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def build_command_parser(name: str) -> argparse.ArgumentParser:
-    if name == "update":
+    if name == "interfaces":
+        parser = _base_parser(
+            "netcheck interfaces",
+            i18n.t("cmd.interfaces.description"),
+            i18n.t("cli.interfaces_epilog"),
+        )
+        parser.add_argument(
+            "action",
+            choices=("list",),
+            help=i18n.t("cmd.interfaces.action"),
+        )
+        parser.add_argument("-j", "--json", action="store_true", help=i18n.t("cli.json"))
+    elif name == "update":
         parser = _base_parser(
             "netcheck update",
             i18n.t("cmd.update.description"),
@@ -277,6 +289,15 @@ def build_command_parser(name: str) -> argparse.ArgumentParser:
     parser.add_argument("--no-proxy", action="store_true", help=i18n.t("cli.no_proxy"))
     parser.add_argument("--debug", action="store_true", help=i18n.t("cli.debug"))
     return parser
+
+
+def _run_interfaces(args: argparse.Namespace) -> int:
+    info = localinfo.collect_local()
+    if args.json:
+        render_interfaces_json(info)
+    else:
+        render_interfaces_text(info)
+    return EXIT_OK
 
 
 def _run_versions(args: argparse.Namespace) -> int:
@@ -363,6 +384,8 @@ def _run_command(name: str, argv: Sequence[str]) -> int:
         parser.error(i18n.t("cli.error_limit"))
 
     try:
+        if name == "interfaces":
+            return _run_interfaces(args)
         if name == "versions":
             return _run_versions(args)
         return _run_update(args)
@@ -466,6 +489,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     tokens = _normalize_tokens(argv)
     tokens, lang = _extract_lang(tokens)
+    if tokens and tokens[0] == "-interfaces":
+        tokens[0] = "interfaces"
 
     if lang is not None and lang not in LANGUAGES:
         i18n.select_language_without_save()
@@ -507,14 +532,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error(i18n.t("cli.conflict_http_ping"))
     if not (args.http_timeout > 0) or not (args.ping_timeout > 0):
         parser.error(i18n.t("cli.error_timeouts"))
-    if args.interface and args.all_interfaces:
+    list_requested = bool(
+        args.list_interfaces
+        or (args.interface and str(args.interface).strip().lower() == "list")
+    )
+    if args.interface and not list_requested and args.all_interfaces:
         parser.error(i18n.t("cli.error_interface_conflict"))
-    if args.save and (args.list_interfaces or args.all_interfaces):
+    if args.save and (list_requested or args.all_interfaces):
         parser.error(i18n.t("cli.error_save_mode"))
 
     save_kind = _save_format(parser, args.save) if args.save else None
 
-    if args.list_interfaces:
+    if list_requested:
         info = localinfo.collect_local()
         if args.json:
             render_interfaces_json(info)

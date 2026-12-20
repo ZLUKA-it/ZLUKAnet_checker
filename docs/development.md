@@ -19,7 +19,7 @@ python -m netcheck --json
 python -m unittest discover -s tests -v
 ```
 
-Сейчас это 359 тестов: ping-команды для каждой системы, HTTPS с принудительным
+Сейчас это 364 теста: ping-команды для каждой системы, HTTPS с принудительным
 семейством адресов и прокси, разбор геосервисов и DNS/STUN-пакетов, вердикты,
 язык и конфиг, локальная сеть, привязка к интерфейсам, JSON-схема, разбор
 аргументов, обновления и замена файлов.
@@ -119,7 +119,8 @@ tests/           модульные тесты
 `unavailable`, это не ошибка аргументов.
 
 `--interface` принимает имя (без учёта регистра), индекс или локальный IP-адрес из
-`--list-interfaces`. Если интерфейс не найден, код `2`. `--interface` и
+`--list-interfaces`; значение `list` работает как `--list-interfaces` (в том числе с
+`--json`). Если интерфейс не найден, код `2`. `--interface` и
 `--all-interfaces` вместе запрещены (код `2`). `--save` выбирает формат по
 расширению; неподдерживаемое расширение даёт код `2`, ошибка записи — код `5`.
 `--save` не сочетается с `--list-interfaces` и `--all-interfaces`. `--check-url`
@@ -328,12 +329,12 @@ installed}`.
 ## Как выпускается релиз
 
 Версия хранится в одном месте — `netcheck/__init__.py`. Тег должен совпадать с
-ней: для версии `0.2.0` тег ровно `v0.2.0`. `release.yml` проверяет это первым
+ней: для версии `0.2.1` тег ровно `v0.2.1`. `release.yml` проверяет это первым
 шагом и останавливается при расхождении.
 
 ```sh
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.2.1
+git push origin v0.2.1
 ```
 
 Дальше GitHub Actions собирает файлы и публикует релиз. Локально ничего
@@ -432,7 +433,7 @@ macOS; Python 3.9 и 3.12. Запускает тесты, `netcheck --version` �
 
 ```sh
 python -m pip install --force-reinstall --no-deps \
-  https://github.com/ZLUKA-it/ZLUKAnet_checker/releases/latest/download/zlukanet_checker-0.2.0-py3-none-any.whl
+  https://github.com/ZLUKA-it/ZLUKAnet_checker/releases/latest/download/zlukanet_checker-0.2.1-py3-none-any.whl
 ```
 
 ## Ограничения
