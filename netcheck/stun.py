@@ -5,7 +5,7 @@ import struct
 import time
 from typing import Optional, Tuple
 
-from . import platforms
+from . import binding, platforms
 from .models import StunResult
 
 STUN_SERVERS: Tuple[Tuple[str, int], ...] = (
@@ -89,7 +89,11 @@ def _classify(exc: BaseException) -> str:
 
 
 def _query(
-    host: str, port: int, family: int, timeout: float
+    host: str,
+    port: int,
+    family: int,
+    timeout: float,
+    bind: Optional[binding.InterfaceBinding] = None,
 ) -> Tuple[str, int]:
     sock_family = socket.AF_INET6 if family == 6 else socket.AF_INET
     infos = socket.getaddrinfo(host, port, sock_family, socket.SOCK_DGRAM)
@@ -99,6 +103,7 @@ def _query(
         sock = socket.socket(addr_family, socktype, proto)
         try:
             sock.settimeout(timeout)
+            binding.bind_socket(sock, family, bind)
             sock.connect(address)
             transaction_id = os.urandom(12)
             request = struct.pack("!HHI", _BINDING_REQUEST, 0, _MAGIC_COOKIE) + transaction_id
@@ -131,6 +136,7 @@ def check_stun(
     family: int,
     timeout: float = 3.0,
     servers: Tuple[Tuple[str, int], ...] = STUN_SERVERS,
+    bind: Optional[binding.InterfaceBinding] = None,
 ) -> StunResult:
     started = time.perf_counter()
     deadline = started + timeout
@@ -141,7 +147,7 @@ def check_stun(
             break
         server = "%s:%d" % (host, port)
         try:
-            address, ext_port = _query(host, port, family, left)
+            address, ext_port = _query(host, port, family, left, bind)
         except BaseException as exc:
             if isinstance(exc, KeyboardInterrupt):
                 raise

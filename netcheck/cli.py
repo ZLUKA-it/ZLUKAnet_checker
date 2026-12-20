@@ -2,15 +2,25 @@ import argparse
 import difflib
 import ipaddress
 import json
+import os
 import sys
 import traceback
+import urllib.parse
 from typing import List, Optional, Sequence, Tuple
 
-from . import __version__, i18n
+from . import __version__, binding, i18n, localinfo
 from . import update as updater
-from .checks import collect
+from .checks import collect, collect_interface_summaries
 from .models import SCHEMA_VERSION
-from .output import render_json, render_text
+from .output import (
+    render_all_interfaces_json,
+    render_all_interfaces_text,
+    render_interfaces_json,
+    render_interfaces_text,
+    render_json,
+    render_markdown,
+    render_text,
+)
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -18,6 +28,7 @@ EXIT_NO_INTERNET = EXIT_FAILED
 EXIT_USAGE = 2
 EXIT_INTERNAL = 3
 EXIT_NETWORK = 4
+EXIT_SAVE = 5
 EXIT_INTERRUPTED = 130
 
 COMMANDS = ("update", "versions")
@@ -35,6 +46,12 @@ LONG_OPTIONS = (
     "no-stun",
     "no-proxy",
     "ping-target",
+    "list-interfaces",
+    "interface",
+    "all-interfaces",
+    "check-url",
+    "check-ping",
+    "save",
     "verbose",
     "json",
     "debug",
@@ -168,6 +185,40 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="IP",
         help=i18n.t("cli.ping_target"),
+    )
+    parser.add_argument(
+        "--list-interfaces",
+        action="store_true",
+        help=i18n.t("cli.list_interfaces"),
+    )
+    parser.add_argument(
+        "--interface",
+        metavar="NAME|INDEX|IP",
+        help=i18n.t("cli.interface"),
+    )
+    parser.add_argument(
+        "--all-interfaces",
+        action="store_true",
+        help=i18n.t("cli.all_interfaces"),
+    )
+    parser.add_argument(
+        "--check-url",
+        action="append",
+        default=[],
+        metavar="URL",
+        help=i18n.t("cli.check_url"),
+    )
+    parser.add_argument(
+        "--check-ping",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help=i18n.t("cli.check_ping"),
+    )
+    parser.add_argument(
+        "--save",
+        metavar="FILE",
+        help=i18n.t("cli.save"),
     )
     parser.add_argument("-v", "--verbose", action="store_true", help=i18n.t("cli.verbose"))
     parser.add_argument("-j", "--json", action="store_true", help=i18n.t("cli.json"))
@@ -358,6 +409,58 @@ def _parse_ping_targets(
     return targets
 
 
+def _parse_check_urls(
+    parser: argparse.ArgumentParser, values: Sequence[str]
+) -> List[str]:
+    urls: List[str] = []
+    for value in values:
+        text = str(value).strip()
+        parsed = urllib.parse.urlsplit(text)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+            parser.error(i18n.t("cli.error_check_url", value=value))
+        if text not in urls:
+            urls.append(text)
+    return urls
+
+
+def _parse_check_pings(
+    parser: argparse.ArgumentParser, values: Sequence[str]
+) -> List[str]:
+    hosts: List[str] = []
+    for value in values:
+        text = str(value).strip()
+        if not text:
+            parser.error(i18n.t("cli.error_check_ping"))
+        if text not in hosts:
+            hosts.append(text)
+    return hosts
+
+
+def _save_format(parser: argparse.ArgumentParser, path: str) -> str:
+    extension = os.path.splitext(path)[1].lower()
+    mapping = {".txt": "txt", ".json": "json", ".md": "md"}
+    kind = mapping.get(extension)
+    if kind is None:
+        parser.error(i18n.t("cli.error_save_format", ext=extension or path))
+    return kind
+
+
+def _write_report_file(
+    path: str,
+    kind: str,
+    report: object,
+    show_geo: bool,
+    verbose: bool,
+) -> None:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        if kind == "json":
+            render_json(report, show_geo=show_geo, stream=handle)
+        elif kind == "md":
+            render_markdown(report, show_geo=show_geo, verbose=verbose, stream=handle)
+        else:
+            render_text(report, show_geo=show_geo, verbose=verbose, stream=handle)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     _configure_streams()
 
@@ -404,9 +507,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error(i18n.t("cli.conflict_http_ping"))
     if not (args.http_timeout > 0) or not (args.ping_timeout > 0):
         parser.error(i18n.t("cli.error_timeouts"))
+    if args.interface and args.all_interfaces:
+        parser.error(i18n.t("cli.error_interface_conflict"))
+    if args.save and (args.list_interfaces or args.all_interfaces):
+        parser.error(i18n.t("cli.error_save_mode"))
+
+    save_kind = _save_format(parser, args.save) if args.save else None
+
+    if args.list_interfaces:
+        info = localinfo.collect_local()
+        if args.json:
+            render_interfaces_json(info)
+        else:
+            render_interfaces_text(info)
+        return EXIT_OK
+
+    if args.all_interfaces:
+        info = localinfo.collect_local()
+        summaries = collect_interface_summaries(
+            info,
+            http_timeout=args.http_timeout,
+            ping_timeout=args.ping_timeout,
+            use_http=not args.no_http,
+            use_ping=not args.no_ping,
+            use_proxy=not args.no_proxy,
+        )
+        if args.json:
+            render_all_interfaces_json(summaries)
+        else:
+            render_all_interfaces_text(summaries)
+        return EXIT_OK
 
     ping_targets = _parse_ping_targets(parser, args.ping_target)
+    check_urls = _parse_check_urls(parser, args.check_url)
+    check_pings = _parse_check_pings(parser, args.check_ping)
     families = _families(args)
+
+    bind = None
+    if args.interface:
+        local = localinfo.collect_local()
+        selected = binding.select_interface(local, args.interface)
+        if selected is None:
+            parser.error(i18n.t("cli.error_interface", value=args.interface))
+        bind = binding.make_binding(selected)
 
     try:
         report = collect(
@@ -422,6 +565,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ping_targets=ping_targets or None,
             verbose=args.verbose,
             use_proxy=not args.no_proxy,
+            bind=bind,
+            check_urls=check_urls or None,
+            check_pings=check_pings or None,
         )
     except KeyboardInterrupt:
         print(i18n.t("error.interrupted"), file=sys.stderr)
@@ -438,6 +584,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         render_json(report, show_geo=show_geo)
     else:
         render_text(report, show_geo=show_geo, verbose=args.verbose)
+
+    if args.save and save_kind is not None:
+        try:
+            _write_report_file(args.save, save_kind, report, show_geo, args.verbose)
+        except OSError as exc:
+            print(
+                i18n.t("error.save_failed", path=args.save, error=str(exc)),
+                file=sys.stderr,
+            )
+            return EXIT_SAVE
 
     if report.verdict == "online":
         return EXIT_OK

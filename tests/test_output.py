@@ -220,6 +220,9 @@ class JsonTests(unittest.TestCase):
                 "dns",
                 "http",
                 "ping",
+                "interface",
+                "url_checks",
+                "extra_ping",
             ],
         )
         self.assertEqual(payload["stun"]["4"]["external_ip"], "203.0.113.5")
@@ -505,6 +508,100 @@ class TextTests(unittest.TestCase):
             re.split(r"\s{2,}", record_lines[1].strip()),
             ["example.com", "AAAA", "2a06:98c1:3123:8000::, 2a06:98c1:3122:8000::", "825 ms"],
         )
+
+
+class MarkdownAndInterfaceTests(unittest.TestCase):
+    def tearDown(self):
+        i18n.set_language("ru")
+
+    def test_markdown_report(self):
+        report = _report()
+        report.interface = {"name": "Ethernet", "index": 7}
+        report.url_checks = [
+            HttpEndpointResult(
+                name="custom-url",
+                url="https://example.com",
+                ok=True,
+                family=4,
+                status=200,
+                elapsed=0.1,
+            )
+        ]
+        report.extra_ping = [
+            {
+                "host": "1.1.1.1",
+                "family": 4,
+                "ok": True,
+                "elapsed_seconds": 0.05,
+                "error_kind": None,
+            }
+        ]
+        stream = io.StringIO()
+        output.render_markdown(report, stream=stream)
+        text = stream.getvalue()
+        self.assertTrue(text.startswith("# ZLUKA NetChecker %s" % __version__))
+        self.assertIn("Интерфейс: Ethernet (индекс 7)", text)
+        self.assertIn("## HTTPS", text)
+        self.assertIn("## Проверка URL", text)
+        self.assertIn("https://example.com", text)
+        self.assertIn("## Дополнительный ping", text)
+        self.assertIn("1.1.1.1", text)
+        self.assertIn("**Интернет: доступен", text)
+
+    def test_text_extra_sections(self):
+        report = _report()
+        report.url_checks = [
+            HttpEndpointResult(
+                name="custom-url",
+                url="https://example.com",
+                ok=False,
+                family=6,
+                error_kind="tls_cert",
+                error_detail="certificate verify failed",
+                elapsed=0.1,
+            )
+        ]
+        report.extra_ping = [
+            {
+                "host": "example.com",
+                "family": 6,
+                "ok": False,
+                "elapsed_seconds": 0.0,
+                "error_kind": "timeout",
+            }
+        ]
+        stream = io.StringIO()
+        output.render_text(report, stream=stream)
+        text = stream.getvalue()
+        self.assertIn("Проверка URL:", text)
+        self.assertIn("ошибка сертификата TLS", text)
+        self.assertIn("Дополнительный ping:", text)
+        self.assertIn("example.com", text)
+
+    def test_interfaces_text_and_json(self):
+        info = LocalInfo(
+            primary="Ethernet",
+            interfaces=[
+                {
+                    "name": "Ethernet",
+                    "index": 7,
+                    "mtu": 1500,
+                    "ipv4": [{"address": "192.0.2.10", "prefix": 24}],
+                    "ipv6": [],
+                    "gateways": ["192.0.2.1"],
+                }
+            ],
+            dns_servers=[],
+        )
+        stream = io.StringIO()
+        output.render_interfaces_text(info, stream=stream)
+        self.assertIn("Ethernet", stream.getvalue())
+        self.assertIn("основной", stream.getvalue())
+        stream = io.StringIO()
+        output.render_interfaces_json(info, stream=stream)
+        payload = json.loads(stream.getvalue())
+        self.assertEqual(payload["primary"], "Ethernet")
+        self.assertEqual(payload["interfaces"][0]["index"], 7)
 
 
 if __name__ == "__main__":

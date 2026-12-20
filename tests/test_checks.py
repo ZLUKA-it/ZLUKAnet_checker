@@ -16,7 +16,7 @@ class CollectTests(unittest.TestCase):
     def _patch(self, http_ok=True, geo_ok=True, ping_ok=True, ping_error_kind="timeout"):
         calls = {"endpoints": [], "geo": [], "proxy": []}
 
-        def endpoint(name, family, timeout, use_proxy=True):
+        def endpoint(name, family, timeout, use_proxy=True, bind=None):
             calls["endpoints"].append((name, family, timeout, use_proxy))
             return HttpEndpointResult(
                 name=name,
@@ -27,7 +27,7 @@ class CollectTests(unittest.TestCase):
                 error_kind=None if http_ok else "timeout_connect",
             )
 
-        def geo(provider, family, timeout, use_proxy=True):
+        def geo(provider, family, timeout, use_proxy=True, bind=None):
             calls["geo"].append((provider, family, timeout, use_proxy))
             if geo_ok:
                 return (
@@ -39,7 +39,7 @@ class CollectTests(unittest.TestCase):
                 ProviderAttempt(provider=provider, ok=False, elapsed=0.01, error_kind="timeout"),
             )
 
-        def ping(host, family, timeout):
+        def ping(host, family, timeout, interface=None, source=None):
             return platforms.PingOutcome(
                 ok=ping_ok,
                 elapsed=0.05,
@@ -55,10 +55,10 @@ class CollectTests(unittest.TestCase):
                 dns_servers=["192.0.2.53"],
             )
 
-        def dns(servers=None, timeout=2.0):
+        def dns(servers=None, timeout=2.0, bind=None):
             return DnsInfo(servers=[], checks=[], system_ok=True)
 
-        def stun_check(family, timeout=3.0):
+        def stun_check(family, timeout=3.0, servers=None, bind=None):
             return StunResult(
                 family=family,
                 ok=True,
@@ -202,6 +202,54 @@ class CollectTests(unittest.TestCase):
         self.assertIsNone(report.ipv4)
         self.assertEqual(report.verdict, "online")
         self.assertIn("geo_service_failed", report.issues)
+
+
+    def test_additional_checks_and_bind(self):
+        from netcheck import binding
+
+        self._patch(True, True, True)
+        bind = binding.make_binding(
+            {
+                "name": "Ethernet",
+                "index": 7,
+                "ipv4": [{"address": "192.0.2.10", "prefix": 24}],
+                "ipv6": [],
+                "gateways": [],
+            }
+        )
+        url_binds = []
+
+        def fake_url(url, family, timeout, use_proxy=True, bind=None):
+            url_binds.append(bind.name if bind is not None else None)
+            return HttpEndpointResult(
+                name="custom-url",
+                url=url,
+                ok=True,
+                family=family,
+                status=200,
+                elapsed=0.01,
+            )
+
+        with mock.patch.object(httpcheck, "check_url", side_effect=fake_url):
+            report = checks.collect(
+                (4,),
+                use_geo=False,
+                use_local=False,
+                use_dns=False,
+                use_stun=False,
+                bind=bind,
+                check_urls=["https://example.com"],
+                check_pings=["1.1.1.1", "2001:db8::1"],
+            )
+
+        self.assertEqual(report.interface, {"name": "Ethernet", "index": 7})
+        self.assertEqual(len(report.url_checks), 1)
+        self.assertEqual(report.url_checks[0].url, "https://example.com")
+        self.assertEqual(report.url_checks[0].family, 4)
+        self.assertEqual(url_binds, ["Ethernet"])
+        self.assertEqual(len(report.extra_ping), 1)
+        self.assertEqual(report.extra_ping[0]["host"], "1.1.1.1")
+        self.assertEqual(report.extra_ping[0]["family"], 4)
 
 
 class HelperTests(unittest.TestCase):

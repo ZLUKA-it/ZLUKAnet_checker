@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from netcheck import cli, i18n
-from netcheck.models import HttpFamilyResult, IpDetails, Report
+from netcheck.models import HttpFamilyResult, IpDetails, LocalInfo, Report
 
 
 def _report(online=True, verdict=None):
@@ -376,6 +376,169 @@ class UpdateCommandTests(_IsolatedConfig):
             with redirect_stdout(io.StringIO()):
                 code = cli.main(["-versions"])
         self.assertEqual(code, 1)
+
+
+class InterfaceAndExtraTests(_IsolatedConfig):
+    def _local(self):
+        return LocalInfo(
+            primary="Ethernet",
+            interfaces=[
+                {
+                    "name": "Ethernet",
+                    "index": 7,
+                    "up": True,
+                    "mtu": 1500,
+                    "ipv4": [{"address": "192.0.2.10", "prefix": 24}],
+                    "ipv6": [],
+                    "gateways": ["192.0.2.1"],
+                }
+            ],
+            dns_servers=["192.0.2.53"],
+        )
+
+    def test_list_interfaces_text(self):
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["--list-interfaces"])
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("Ethernet", text)
+        self.assertIn("индекс 7", text)
+        self.assertIn("192.0.2.10/24", text)
+
+    def test_list_interfaces_json(self):
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["--list-interfaces", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["schema"], 1)
+        self.assertEqual(payload["primary"], "Ethernet")
+        self.assertEqual(payload["interfaces"][0]["index"], 7)
+
+    def test_interface_binding_is_forwarded(self):
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:
+                with redirect_stdout(io.StringIO()):
+                    code = cli.main(["--interface", "Ethernet"])
+        self.assertEqual(code, 0)
+        bind = collect.call_args.kwargs["bind"]
+        self.assertEqual(bind.name, "Ethernet")
+        self.assertEqual(bind.ipv4, "192.0.2.10")
+
+    def test_unknown_interface_is_usage_error(self):
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    cli.main(["--interface", "missing"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_interface_and_all_interfaces_conflict(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--interface", "Ethernet", "--all-interfaces"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_all_interfaces_text_and_json(self):
+        summaries = [
+            {
+                "name": "Ethernet",
+                "index": 7,
+                "families": {
+                    "4": {
+                        "local_address": "192.0.2.10",
+                        "public_ip": "203.0.113.1",
+                        "http_ok": 4,
+                        "http_total": 4,
+                        "ping_ok": 2,
+                        "ping_total": 2,
+                    }
+                },
+            }
+        ]
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with mock.patch.object(
+                cli, "collect_interface_summaries", return_value=summaries
+            ):
+                with redirect_stdout(io.StringIO()) as out:
+                    code = cli.main(["--all-interfaces"])
+        self.assertEqual(code, 0)
+        self.assertIn("Ethernet", out.getvalue())
+        self.assertIn("4/4", out.getvalue())
+        with mock.patch.object(cli.localinfo, "collect_local", return_value=self._local()):
+            with mock.patch.object(
+                cli, "collect_interface_summaries", return_value=summaries
+            ):
+                with redirect_stdout(io.StringIO()) as out:
+                    code = cli.main(["--all-interfaces", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["interfaces"][0]["name"], "Ethernet")
+
+    def test_check_url_and_check_ping_are_forwarded(self):
+        with mock.patch.object(cli, "collect", return_value=_report(True)) as collect:
+            with redirect_stdout(io.StringIO()):
+                code = cli.main(
+                    [
+                        "--check-url",
+                        "https://example.com",
+                        "--check-url",
+                        "https://example.com",
+                        "--check-ping",
+                        "1.1.1.1",
+                    ]
+                )
+        self.assertEqual(code, 0)
+        self.assertEqual(collect.call_args.kwargs["check_urls"], ["https://example.com"])
+        self.assertEqual(collect.call_args.kwargs["check_pings"], ["1.1.1.1"])
+
+    def test_invalid_check_url(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--check-url", "example.com"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_empty_check_ping(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--check-ping", "  "])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_save_formats(self):
+        for extension in (".txt", ".json", ".md"):
+            path = self.tempdir / ("report" + extension)
+            with mock.patch.object(cli, "collect", return_value=_report(True)):
+                with redirect_stdout(io.StringIO()):
+                    code = cli.main(["--save", str(path)])
+            self.assertEqual(code, 0)
+            self.assertTrue(path.exists())
+            content = path.read_text(encoding="utf-8")
+            if extension == ".json":
+                self.assertEqual(json.loads(content)["schema"], 1)
+            elif extension == ".md":
+                self.assertTrue(content.startswith("# ZLUKA NetChecker"))
+            else:
+                self.assertIn("ZLUKA NetChecker", content)
+
+    def test_save_unknown_format(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--save", str(self.tempdir / "report.xml")])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_save_failure_returns_five(self):
+        path = self.tempdir / "missing" / "report.txt"
+        with mock.patch.object(cli, "collect", return_value=_report(True)):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+                code = cli.main(["--save", str(path)])
+        self.assertEqual(code, 5)
+        self.assertIn("не удалось сохранить", err.getvalue())
+
+    def test_save_not_supported_for_list_interfaces(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["--list-interfaces", "--save", "report.txt"])
+        self.assertEqual(ctx.exception.code, 2)
 
 
 if __name__ == "__main__":

@@ -19,10 +19,10 @@ python -m netcheck --json
 python -m unittest discover -s tests -v
 ```
 
-Сейчас это 333 теста: ping-команды для каждой системы, HTTPS с принудительным
+Сейчас это 359 тестов: ping-команды для каждой системы, HTTPS с принудительным
 семейством адресов и прокси, разбор геосервисов и DNS/STUN-пакетов, вердикты,
-язык и конфиг, локальная сеть, JSON-схема, разбор аргументов, обновления и
-замена файлов.
+язык и конфиг, локальная сеть, привязка к интерфейсам, JSON-схема, разбор
+аргументов, обновления и замена файлов.
 
 Тесты не должны трогать пользовательский конфиг: путь переопределяется
 переменной `NETCHECK_CONFIG` на временный файл. Там, где проверяется русский
@@ -59,6 +59,7 @@ PyInstaller не умеет кросс-компиляцию: на Windows пол
 netcheck/
   cli.py         аргументы, команды, коды возврата
   checks.py      параллельный запуск проверок
+  binding.py     привязка сокетов к выбранному интерфейсу
   config.py      постоянный конфиг вне каталога установки
   i18n.py        строки ru/en и выбор языка
   proxy.py       определение прокси, маскировка, описание
@@ -92,6 +93,12 @@ tests/           модульные тесты
 | `--no-stun` | не запрашивать STUN |
 | `--no-proxy` | полностью игнорировать прокси |
 | `--ping-target IP` | свой список целей ping (повторяемый) |
+| `--list-interfaces` | показать интерфейсы и выйти |
+| `--interface NAME\|INDEX\|IP` | проверять через выбранный интерфейс |
+| `--all-interfaces` | краткая сводка по каждому интерфейсу |
+| `--check-url URL` | дополнительная HTTPS-проверка URL (повторяемая) |
+| `--check-ping HOST` | дополнительный ping узла (повторяемый) |
+| `--save FILE` | сохранить отчёт в `.txt`, `.json` или `.md` |
 | `-v`, `--verbose` | подробный текст: все HTTPS-адреса, источники, интерфейсы |
 | `-j`, `--json` | JSON-вывод |
 | `--lang ru\|en\|auto` | язык интерфейса и сохранение его в конфиг |
@@ -110,6 +117,15 @@ tests/           модульные тесты
 `2`. Повторяющиеся адреса удаляются, адрес приводится к канонической записи.
 Если для выбранного семейства подходящих целей нет, ICMP получает состояние
 `unavailable`, это не ошибка аргументов.
+
+`--interface` принимает имя (без учёта регистра), индекс или локальный IP-адрес из
+`--list-interfaces`. Если интерфейс не найден, код `2`. `--interface` и
+`--all-interfaces` вместе запрещены (код `2`). `--save` выбирает формат по
+расширению; неподдерживаемое расширение даёт код `2`, ошибка записи — код `5`.
+`--save` не сочетается с `--list-interfaces` и `--all-interfaces`. `--check-url`
+требует схему `http://` или `https://` и имя хоста; неподходящий URL даёт код `2`.
+`--check-ping` не принимает пустой узел. Обе дополнительные проверки можно повторять;
+они попадают в отчёт, но не влияют на вердикт и код возврата.
 
 ## Язык и конфиг
 
@@ -169,6 +185,38 @@ Basic`. Адрес в выводе маскируется: логин и пар�
 напрямую UDP и от HTTP-прокси не зависит; запросы по HTTPS через прокси
 помечаются в тексте как `(через прокси)`.
 
+## Интерфейсы и привязка
+
+Без флагов интерфейсов сокеты не привязываются: ОС выбирает маршрут, как и раньше.
+`--list-interfaces` показывает активные интерфейсы с индексом, MTU, адресами,
+шлюзами и признаком основного; с `--json` выводится объект со `schema`, `version`,
+`os`, `primary` и `interfaces`. `--interface` принимает имя, индекс или локальный
+адрес и применяет выбранный интерфейс ко всем проверкам. `--all-interfaces` не
+меняет основной отчёт, а отдельно запускает краткие HTTPS-проверки и ping по каждому
+интерфейсу и выводит таблицу: интерфейс, семейство, локальный адрес, публичный IP
+(из `cloudflare-ip`), HTTPS и ICMP. В таблицу попадают семейства, у которых есть
+адрес: IPv4 при наличии IPv4-адреса, IPv6 при наличии глобального IPv6-адреса;
+только link-local IPv6 в `--all-interfaces` не проверяется.
+
+Привязка выполняется в `binding.py` до `connect()`/`sendto()`:
+
+- Windows: `IP_UNICAST_IF` / `IPV6_UNICAST_IF` по индексу интерфейса, при ошибке
+  `setsockopt` — `bind()` к локальному адресу;
+- Linux: `SO_BINDTODEVICE` (если доступно и разрешено) и `bind()` к локальному
+  адресу;
+- macOS и другие системы: `bind()` к локальному адресу выбранного семейства.
+
+Привязка применяется к TCP/HTTPS (`web.py`), UDP-запросам к DNS-серверам
+(`dnscheck.py`), STUN (`stun.py`) и ping (`platforms.py`: `-S` в Windows, `-I` в
+Linux/macOS). Если у интерфейса нет адреса нужного семейства, проверка получает
+ошибку, а не уходит другим маршрутом.
+
+Ограничения: `getaddrinfo` и проверка имён в DNS используют системный резолвер и
+не привязываются к интерфейсу; собственный DNS-резолвер для разрешения имён не
+реализован. При активном прокси привязка действует на соединение с прокси, а не на
+конечный сервер. Привязка не меняет таблицу маршрутов и не переключает провайдеров
+или интерфейсы автоматически.
+
 ## Проверки и вердикт
 
 HTTPS — основной источник решения. Проверяются четыре независимых сервиса на
@@ -226,7 +274,7 @@ JSON не локализуется: для `ru` и `en` байты совпад�
 
 `schema` (`1`), `version`, `os`, `elapsed_seconds`, `families`, `verdict`,
 `internet`, `issues`, `proxy`, `ipv4`, `ipv6`, `stun`, `local`, `dns`, `http`,
-`ping`.
+`ping`, `interface`, `url_checks`, `extra_ping`.
 
 - `verdict`: `online` | `restricted` | `offline` | `unknown`.
 - `proxy`: `{active, url, source, disabled_by_flag}`, `source`: `none` | `env` |
@@ -236,14 +284,14 @@ JSON не локализуется: для `ru` и `en` байты совпад�
   отключён.
 - `stun`: `{"4": {...}, "6": {...}}` с `ok`, `external_ip`, `external_port`,
   `server`, `elapsed_seconds`, `error_kind`; при `--no-stun` — `{}`.
-- `local`: `{primary, interfaces: [{name, up, mtu, ipv4, ipv6, gateways}]}` или
-  `null`.
+- `local`: `{primary, interfaces: [{name, index, up, mtu, ipv4, ipv6, gateways}]}`
+  или `null`.
 - `dns`: `{servers: [{address, family, query: {ok, elapsed_seconds, error_kind}}],
   system: {ok, checks: [{name, type, ok, addresses, elapsed_seconds, error_kind}]}}`
   или `null`.
 - `http`: `{"4": {...}, "6": {...}}`, каждый объект имеет `ok`, `state`,
   `ok_count`, `total`, `via_proxy` и `endpoints`; элемент `endpoints` содержит
-  `name`, `url`, `ok`, `status`, `elapsed_seconds`, `stages`
+  `name`, `url`, `ok`, `family`, `status`, `elapsed_seconds`, `stages`
   (`dns_seconds`, `connect_seconds`, `tls_seconds`, `http_seconds`), `via_proxy`,
   `error_kind`, `error_detail`. `state`: `ok` | `partial` | `dns_problem` |
   `tls_intercepted` | `none`.
@@ -251,6 +299,12 @@ JSON не локализуется: для `ru` и `en` байты совпад�
   `elapsed_seconds`, `targets: [{host, ok, elapsed_seconds, error_kind}]`.
   `state`: `ok` | `mixed` | `all_failed` | `unavailable`; при выключенном ping
   словарь пустой.
+- `interface`: `{name, index}` выбранного через `--interface` интерфейса или `null`.
+- `url_checks`: список результатов `--check-url`, элемент той же структуры, что
+  `http.*.endpoints[]` (`name="custom-url"`, `family`, `url`, `ok`, `status`,
+  этапы, `error_kind`, `error_detail`, `via_proxy`).
+- `extra_ping`: список результатов `--check-ping`, элемент
+  `{host, family, ok, elapsed_seconds, error_kind}`.
 - `issues`: коды `dns_failed`, `ipv6_unavailable`, `geo_service_failed`,
   `http_service_failed`, `icmp_unavailable`, `icmp_no_replies`,
   `tls_intercepted`.
@@ -274,12 +328,12 @@ installed}`.
 ## Как выпускается релиз
 
 Версия хранится в одном месте — `netcheck/__init__.py`. Тег должен совпадать с
-ней: для версии `0.1.3` тег ровно `v0.1.3`. `release.yml` проверяет это первым
+ней: для версии `0.2.0` тег ровно `v0.2.0`. `release.yml` проверяет это первым
 шагом и останавливается при расхождении.
 
 ```sh
-git tag v0.1.3
-git push origin v0.1.3
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 Дальше GitHub Actions собирает файлы и публикует релиз. Локально ничего
@@ -378,7 +432,7 @@ macOS; Python 3.9 и 3.12. Запускает тесты, `netcheck --version` �
 
 ```sh
 python -m pip install --force-reinstall --no-deps \
-  https://github.com/ZLUKA-it/ZLUKAnet_checker/releases/latest/download/zlukanet_checker-0.1.3-py3-none-any.whl
+  https://github.com/ZLUKA-it/ZLUKAnet_checker/releases/latest/download/zlukanet_checker-0.2.0-py3-none-any.whl
 ```
 
 ## Ограничения

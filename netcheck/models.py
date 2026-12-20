@@ -114,6 +114,7 @@ class HttpEndpointResult:
     name: str
     url: str
     ok: bool
+    family: int = 0
     status: Optional[int] = None
     elapsed: float = 0.0
     dns_seconds: Optional[float] = None
@@ -133,6 +134,7 @@ class HttpEndpointResult:
             "name": self.name,
             "url": self.url,
             "ok": self.ok,
+            "family": self.family,
             "status": self.status,
             "elapsed_seconds": round(self.elapsed, 3),
             "stages": {
@@ -212,6 +214,9 @@ class Report:
     internet: Optional[bool] = None
     issues: List[str] = field(default_factory=list)
     proxy: Dict[str, Any] = field(default_factory=dict)
+    interface: Optional[Dict[str, Any]] = None
+    url_checks: List[HttpEndpointResult] = field(default_factory=list)
+    extra_ping: List[Dict[str, Any]] = field(default_factory=list)
 
     def details(self, family: int) -> Optional[IpDetails]:
         return self.ipv4 if family == 4 else self.ipv6

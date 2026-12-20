@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import platforms
+from . import binding, platforms
 from .models import DnsInfo
 
 DNS_PORT = 53
@@ -137,7 +137,11 @@ def _addresses_from_response(response: Dict[str, Any], qtype: int) -> List[str]:
     return values
 
 
-def check_dns_server(address: str, timeout: float = DNS_TIMEOUT) -> Dict[str, Any]:
+def check_dns_server(
+    address: str,
+    timeout: float = DNS_TIMEOUT,
+    bind: Optional[binding.InterfaceBinding] = None,
+) -> Dict[str, Any]:
     started = time.perf_counter()
     parsed_ip = None
     try:
@@ -159,6 +163,7 @@ def check_dns_server(address: str, timeout: float = DNS_TIMEOUT) -> Dict[str, An
     try:
         sock = socket.socket(family, socket.SOCK_DGRAM)
         sock.settimeout(timeout)
+        binding.bind_socket(sock, parsed_ip.version, bind)
         sock.sendto(packet, (address, DNS_PORT))
         data, _ = sock.recvfrom(4096)
         response = parse_response(data, txid)
@@ -214,7 +219,11 @@ def check_system_name(name: str, qtype: str, timeout: float = DNS_TIMEOUT) -> Di
     return entry
 
 
-def check_dns(servers: Optional[List[str]] = None, timeout: float = DNS_TIMEOUT) -> DnsInfo:
+def check_dns(
+    servers: Optional[List[str]] = None,
+    timeout: float = DNS_TIMEOUT,
+    bind: Optional[binding.InterfaceBinding] = None,
+) -> DnsInfo:
     server_list: List[str] = []
     for address in servers or []:
         if address and address not in server_list:
@@ -225,7 +234,9 @@ def check_dns(servers: Optional[List[str]] = None, timeout: float = DNS_TIMEOUT)
     check_results: List[Dict[str, Any]] = []
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        server_futures = [pool.submit(check_dns_server, address, timeout) for address in server_list]
+        server_futures = [
+            pool.submit(check_dns_server, address, timeout, bind) for address in server_list
+        ]
         check_futures = [pool.submit(check_system_name, name, qtype, timeout) for name, qtype in tasks]
         for future in server_futures:
             try:

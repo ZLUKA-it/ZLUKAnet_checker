@@ -40,6 +40,30 @@ class PingCommandTests(unittest.TestCase):
             platforms.ping_command("1.1.1.1", 4, 3, system=platforms.LINUX),
         )
 
+    def test_windows_binding_uses_source_or_interface(self):
+        self.assertEqual(
+            platforms.ping_command(
+                "1.1.1.1", 4, 3, system=platforms.WINDOWS, source="192.0.2.10"
+            ),
+            ["ping", "-4", "-n", "1", "-w", "3000", "-S", "192.0.2.10", "1.1.1.1"],
+        )
+
+    def test_linux_binding_uses_interface(self):
+        self.assertEqual(
+            platforms.ping_command(
+                "1.1.1.1", 4, 3, system=platforms.LINUX, interface="eth0"
+            ),
+            ["ping", "-4", "-c", "1", "-W", "3", "-I", "eth0", "1.1.1.1"],
+        )
+
+    def test_macos_binding_uses_interface(self):
+        self.assertEqual(
+            platforms.ping_command(
+                "::1", 6, 3, system=platforms.MACOS, interface="en0"
+            ),
+            ["ping6", "-c", "1", "-I", "en0", "::1"],
+        )
+
     def test_invalid_family(self):
         with self.assertRaises(ValueError):
             platforms.ping_command("1.1.1.1", 5, 3)

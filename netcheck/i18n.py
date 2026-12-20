@@ -42,11 +42,32 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "{family}: {ip} (STUN, geo data not received)",
     ),
     # sections
+    "section.public": _pack("Публичный IP:", "Public IP:"),
     "section.local": _pack("Локальная сеть:", "Local network:"),
     "section.dns": _pack("DNS:", "DNS:"),
     "section.external": _pack("Внешние адреса:", "External addresses:"),
     "section.https": _pack("HTTPS:", "HTTPS:"),
     "section.icmp": _pack("ICMP:", "ICMP:"),
+    "section.url_checks": _pack("Проверка URL:", "URL checks:"),
+    "section.extra_ping": _pack("Дополнительный ping:", "Extra ping:"),
+    # interface
+    "interface.line": _pack("Интерфейс: {name} (индекс {index})", "Interface: {name} (index {index})"),
+    "interfaces.title": _pack("Интерфейсы:", "Interfaces:"),
+    "interfaces.none": _pack("активные интерфейсы не найдены", "no active interfaces found"),
+    "interfaces.line": _pack(
+        "{name} (индекс {index}, MTU {mtu}{primary})",
+        "{name} (index {index}, MTU {mtu}{primary})",
+    ),
+    "interfaces.primary": _pack(", основной", ", primary"),
+    "alliface.title": _pack("Проверка по интерфейсам:", "Interface checks:"),
+    "alliface.empty": _pack("нет интерфейсов для проверки", "no interfaces to check"),
+    "alliface.col.interface": _pack("Интерфейс", "Interface"),
+    "alliface.col.family": _pack("Семейство", "Family"),
+    "alliface.col.local": _pack("Локальный адрес", "Local address"),
+    "alliface.col.public": _pack("Публичный IP", "Public IP"),
+    "alliface.col.https": _pack("HTTPS", "HTTPS"),
+    "alliface.col.icmp": _pack("ICMP", "ICMP"),
+    "alliface.none": _pack("-", "-"),
     # local
     "local.label.interface": _pack("интерфейс:", "interface:"),
     "local.label.ipv4": _pack("IPv4:", "IPv4:"),
@@ -67,6 +88,12 @@ STRINGS: Dict[str, Dict[str, str]] = {
     # dns
     "dns.servers": _pack("  серверы:", "  servers:"),
     "dns.names": _pack("  имена:", "  names:"),
+    "dns.col.server": _pack("Сервер", "Server"),
+    "dns.col.status": _pack("Статус", "Status"),
+    "dns.col.name": _pack("Имя", "Name"),
+    "dns.col.type": _pack("Тип", "Type"),
+    "dns.col.result": _pack("Результат", "Result"),
+    "dns.col.time": _pack("Время", "Time"),
     "dns.server_ok": _pack("отвечает, {ms} ms", "responds, {ms} ms"),
     "dns.server_fail": _pack("не отвечает: {reason}", "no response: {reason}"),
     "dns.server_none": _pack("не найдены", "not found"),
@@ -103,6 +130,22 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "https.verbose_ok": _pack("доступен, {ms} ms", "available, {ms} ms"),
     "https.verbose_fail": _pack("ошибка: {reason} ({detail})", "error: {reason} ({detail})"),
     "https.verbose_line": _pack("  {family} {name}: {status} — {url}", "  {family} {name}: {status} — {url}"),
+    "url.ok": _pack(
+        "  {family} {url}: доступен (HTTP {status}), {ms} ms",
+        "  {family} {url}: available (HTTP {status}), {ms} ms",
+    ),
+    "url.fail": _pack(
+        "  {family} {url}: ошибка: {reason} ({detail})",
+        "  {family} {url}: error: {reason} ({detail})",
+    ),
+    "extra_ping.ok": _pack(
+        "  {family} {host}: доступен, {ms} ms",
+        "  {family} {host}: available, {ms} ms",
+    ),
+    "extra_ping.fail": _pack(
+        "  {family} {host}: не ответил: {reason}",
+        "  {family} {host}: no response: {reason}",
+    ),
     # ping
     "ping.ok": _pack("{family}: {ok}/{total}", "{family}: {ok}/{total}"),
     "ping.mixed": _pack("{family}: {ok}/{total}", "{family}: {ok}/{total}"),
@@ -240,6 +283,30 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "--limit должен быть положительным",
         "--limit must be positive",
     ),
+    "cli.error_interface": _pack(
+        "интерфейс не найден: {value}",
+        "interface not found: {value}",
+    ),
+    "cli.error_interface_conflict": _pack(
+        "--interface и --all-interfaces нельзя использовать вместе",
+        "--interface and --all-interfaces cannot be used together",
+    ),
+    "cli.error_check_url": _pack(
+        "некорректный URL для --check-url: {value} (нужен http:// или https://)",
+        "invalid URL for --check-url: {value} (http:// or https:// required)",
+    ),
+    "cli.error_check_ping": _pack(
+        "пустой узел для --check-ping",
+        "empty host for --check-ping",
+    ),
+    "cli.error_save_format": _pack(
+        "неподдерживаемый формат файла: {ext} (доступно: .txt, .json, .md)",
+        "unsupported file format: {ext} (available: .txt, .json, .md)",
+    ),
+    "cli.error_save_mode": _pack(
+        "--save не поддерживается вместе с --list-interfaces и --all-interfaces",
+        "--save is not supported with --list-interfaces or --all-interfaces",
+    ),
     "cli.suggestion": _pack(
         "\nвозможно, вы имели в виду: {options}",
         "\ndid you mean: {options}",
@@ -249,6 +316,27 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "cli.http_timeout": _pack("таймаут HTTPS-запроса в секундах (по умолчанию 8)", "HTTPS request timeout in seconds (default 8)"),
     "cli.ping_timeout": _pack("таймаут одной ICMP-проверки в секундах (по умолчанию 3)", "single ICMP timeout in seconds (default 3)"),
     "cli.debug": _pack("показывать трассировку при ошибках", "show traceback on errors"),
+    "cli.list_interfaces": _pack("показать сетевые интерфейсы и выйти", "list network interfaces and exit"),
+    "cli.interface": _pack(
+        "проверять через указанный интерфейс (имя, индекс или IP)",
+        "check through the specified interface (name, index, or IP)",
+    ),
+    "cli.all_interfaces": _pack(
+        "краткая проверка по всем интерфейсам",
+        "brief check for every interface",
+    ),
+    "cli.check_url": _pack(
+        "дополнительно проверить URL (можно несколько раз)",
+        "additionally check a URL (repeatable)",
+    ),
+    "cli.check_ping": _pack(
+        "дополнительно пропинговать узел (можно несколько раз)",
+        "additionally ping a host (repeatable)",
+    ),
+    "cli.save": _pack(
+        "сохранить отчёт в файл (.txt, .json, .md)",
+        "save the report to a file (.txt, .json, .md)",
+    ),
     "cli.update": _pack("обновить до последней версии", "update to the latest version"),
     "cli.versions": _pack("показать доступные версии", "list available versions"),
     "cli.epilog": _pack(
@@ -262,9 +350,15 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --no-http           без HTTPS
   netcheck --no-ping           без ICMP
   netcheck --no-proxy          игнорировать системный прокси
+  netcheck --list-interfaces   список сетевых интерфейсов
+  netcheck --interface Ethernet  проверка через интерфейс
+  netcheck --all-interfaces    сводка по всем интерфейсам
+  netcheck --check-url URL     дополнительная проверка URL
+  netcheck --check-ping HOST   дополнительный ping узла
+  netcheck --save report.md    сохранить отчёт в файл
 
   netcheck update              обновить до последней версии
-  netcheck update 0.1.3        установить указанную версию
+  netcheck update 0.2.0        установить указанную версию
   netcheck update --check      только проверить наличие обновления
   netcheck versions            список доступных версий
 
@@ -273,7 +367,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
   1  интернет ограничен или недоступен, операция не выполнена
   2  ошибка аргументов
   3  внутренняя ошибка
-  4  ошибка сети или проверки целостности""",
+  4  ошибка сети или проверки целостности
+  5  ошибка записи файла""",
         """examples:
   netcheck                     full check
   netcheck --ipv4              IPv4 only
@@ -284,9 +379,15 @@ STRINGS: Dict[str, Dict[str, str]] = {
   netcheck --no-http           without HTTPS
   netcheck --no-ping           without ICMP
   netcheck --no-proxy          ignore the system proxy
+  netcheck --list-interfaces   list network interfaces
+  netcheck --interface Ethernet  check through an interface
+  netcheck --all-interfaces    summary for every interface
+  netcheck --check-url URL     additional URL check
+  netcheck --check-ping HOST   additional host ping
+  netcheck --save report.md    save the report to a file
 
   netcheck update              update to the latest version
-  netcheck update 0.1.3        install the specified version
+  netcheck update 0.2.0        install the specified version
   netcheck update --check      only check for an update
   netcheck versions            list available versions
 
@@ -295,12 +396,13 @@ exit codes:
   1  internet is restricted or unavailable, operation failed
   2  invalid arguments
   3  internal error
-  4  network error or integrity check failed""",
+  4  network error or integrity check failed
+  5  file write error""",
     ),
     "cli.update_epilog": _pack(
         """примеры:
   netcheck update                 обновить до последней версии
-  netcheck update 0.1.3           установить версию 0.1.3
+  netcheck update 0.2.0           установить версию 0.2.0
   netcheck update --check         узнать, есть ли обновление
   netcheck update --force         переустановить текущую версию
   netcheck update --pre           учитывать пререлизы
@@ -313,7 +415,7 @@ exit codes:
   4  ошибка сети или несовпадение SHA-256""",
         """examples:
   netcheck update                 update to the latest version
-  netcheck update 0.1.3           install version 0.1.3
+  netcheck update 0.2.0           install version 0.2.0
   netcheck update --check         check whether an update is available
   netcheck update --force         reinstall the current version
   netcheck update --pre           include pre-releases
@@ -349,7 +451,7 @@ exit codes:
     ),
     # commands
     "cmd.update.description": _pack("Обновление netcheck из GitHub Releases.", "Update netcheck from GitHub Releases."),
-    "cmd.update.version": _pack("установить указанную версию, например 0.1.3", "install the specified version, e.g. 0.1.3"),
+    "cmd.update.version": _pack("установить указанную версию, например 0.2.0", "install the specified version, e.g. 0.2.0"),
     "cmd.update.check": _pack("только проверить наличие обновления", "only check for an update"),
     "cmd.update.force": _pack("переустановить, даже если версия совпадает", "reinstall even if the version matches"),
     "cmd.update.pre": _pack("учитывать пререлизы", "include pre-releases"),
@@ -370,6 +472,10 @@ exit codes:
     "error.interrupted": _pack("netcheck: прервано", "netcheck: interrupted"),
     "error.internal": _pack("netcheck: внутренняя ошибка: {error}", "netcheck: internal error: {error}"),
     "error.prefix": _pack("netcheck: {message}", "netcheck: {message}"),
+    "error.save_failed": _pack(
+        "netcheck: не удалось сохранить {path}: {error}",
+        "netcheck: could not save {path}: {error}",
+    ),
     # update module messages
     "upd.not_found": _pack("не найдено: {url}", "not found: {url}"),
     "upd.rate_limit": _pack("исчерпан лимит запросов GitHub API, повторите после {moment}", "GitHub API rate limit exceeded, retry after {moment}"),

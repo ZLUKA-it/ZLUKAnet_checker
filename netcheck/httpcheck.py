@@ -1,6 +1,7 @@
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import binding
 from .models import (
     HttpEndpointResult,
     HttpFamilyResult,
@@ -255,13 +256,20 @@ def endpoint_url(name: str, family: int) -> str:
     return ENDPOINT_URLS[name][family]
 
 
-def check_endpoint(name: str, family: int, timeout: float, use_proxy: bool = True) -> HttpEndpointResult:
+def check_endpoint(
+    name: str,
+    family: int,
+    timeout: float,
+    use_proxy: bool = True,
+    bind: Optional[binding.InterfaceBinding] = None,
+) -> HttpEndpointResult:
     url = endpoint_url(name, family)
-    result = fetch(url, family, timeout, accept="*/*", use_proxy=use_proxy)
+    result = fetch(url, family, timeout, accept="*/*", use_proxy=use_proxy, bind=bind)
     endpoint = HttpEndpointResult(
         name=name,
         url=url,
         ok=False,
+        family=family,
         status=result.status,
         elapsed=result.elapsed,
         dns_seconds=result.dns_seconds,
@@ -306,6 +314,31 @@ def check_endpoint(name: str, family: int, timeout: float, use_proxy: bool = Tru
     return endpoint
 
 
+def check_url(
+    url: str,
+    family: int,
+    timeout: float,
+    use_proxy: bool = True,
+    bind: Optional[binding.InterfaceBinding] = None,
+) -> HttpEndpointResult:
+    result = fetch(url, family, timeout, accept="*/*", use_proxy=use_proxy, bind=bind)
+    return HttpEndpointResult(
+        name="custom-url",
+        url=url,
+        ok=result.ok,
+        family=family,
+        status=result.status,
+        elapsed=result.elapsed,
+        dns_seconds=result.dns_seconds,
+        connect_seconds=result.connect_seconds,
+        tls_seconds=result.tls_seconds,
+        http_seconds=result.http_seconds,
+        error_kind=result.error_kind,
+        error_detail=result.error_detail,
+        via_proxy=result.via_proxy,
+    )
+
+
 def _parse_json_text(body: str) -> Optional[Any]:
     try:
         return json.loads(body)
@@ -314,13 +347,17 @@ def _parse_json_text(body: str) -> Optional[Any]:
 
 
 def fetch_geo_provider(
-    provider: str, family: int, timeout: float, use_proxy: bool = True
+    provider: str,
+    family: int,
+    timeout: float,
+    use_proxy: bool = True,
+    bind: Optional[binding.InterfaceBinding] = None,
 ) -> Tuple[Optional[Dict[str, Any]], ProviderAttempt]:
     if provider == "api.ipify.org":
         url = IPIFY_URLS[family]
     else:
         url = PROVIDER_URLS[provider][family]
-    result = fetch(url, family, timeout, accept="application/json", use_proxy=use_proxy)
+    result = fetch(url, family, timeout, accept="application/json", use_proxy=use_proxy, bind=bind)
     if not result.ok:
         return None, ProviderAttempt(
             provider=provider,

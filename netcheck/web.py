@@ -6,7 +6,7 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
-from . import __version__, platforms, proxy as proxy_module
+from . import __version__, binding, platforms, proxy as proxy_module
 
 USER_AGENT = "netcheck/%s (+https://github.com/ZLUKA-it/ZLUKAnet_checker)" % __version__
 MAX_BODY = 64 * 1024
@@ -117,7 +117,11 @@ def _resolve(host: str, port: int, family: Optional[int], deadline: float) -> Tu
     return infos, time.perf_counter() - started
 
 
-def _connect(infos: list, deadline: float) -> Tuple[socket.socket, float]:
+def _connect(
+    infos: list,
+    deadline: float,
+    bind: Optional[binding.InterfaceBinding] = None,
+) -> Tuple[socket.socket, float]:
     started = time.perf_counter()
     last_error: Optional[BaseException] = None
 
@@ -125,6 +129,9 @@ def _connect(infos: list, deadline: float) -> Tuple[socket.socket, float]:
         sock = socket.socket(addr_family, socktype, proto)
         try:
             sock.settimeout(_remaining(deadline))
+            if bind is not None:
+                family = 6 if addr_family == socket.AF_INET6 else 4
+                binding.bind_socket(sock, family, bind)
             sock.connect(address)
             return sock, time.perf_counter() - started
         except BaseException as exc:
@@ -226,6 +233,7 @@ def fetch(
     accept: str = "application/json",
     max_body: int = MAX_BODY,
     use_proxy: bool = True,
+    bind: Optional[binding.InterfaceBinding] = None,
 ) -> FetchResult:
     started = time.perf_counter()
     deadline = started + timeout
@@ -254,7 +262,7 @@ def fetch(
                 infos, dns_seconds = _resolve(proxy.host, proxy.port, None, deadline)
                 result.dns_seconds = dns_seconds
                 stage = "connect"
-                sock, connect_seconds = _connect(infos, deadline)
+                sock, connect_seconds = _connect(infos, deadline, bind)
                 _open_proxy_tunnel(sock, host, port, proxy.authorization, deadline)
                 result.connect_seconds = time.perf_counter() - (started + dns_seconds)
             except BaseException:
@@ -269,7 +277,7 @@ def fetch(
                 raise socket.gaierror(socket.EAI_NONAME, "no address")
             result.dns_seconds = dns_seconds
             stage = "connect"
-            sock, connect_seconds = _connect(infos, deadline)
+            sock, connect_seconds = _connect(infos, deadline, bind)
             result.connect_seconds = connect_seconds
 
         if scheme == "https":

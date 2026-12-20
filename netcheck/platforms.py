@@ -55,7 +55,14 @@ def is_no_address_error(exc: BaseException) -> bool:
     return code in candidates
 
 
-def ping_command(host: str, family: int, timeout: float, system: Optional[str] = None) -> List[str]:
+def ping_command(
+    host: str,
+    family: int,
+    timeout: float,
+    system: Optional[str] = None,
+    interface: Optional[str] = None,
+    source: Optional[str] = None,
+) -> List[str]:
     if family not in (4, 6):
         raise ValueError("family must be 4 or 6")
 
@@ -64,15 +71,25 @@ def ping_command(host: str, family: int, timeout: float, system: Optional[str] =
 
     if system == WINDOWS:
         wait_ms = max(1, int(round(timeout * 1000)))
-        return ["ping", family_flag, "-n", "1", "-w", str(wait_ms), host]
+        command = ["ping", family_flag, "-n", "1", "-w", str(wait_ms)]
+        if source:
+            command.extend(["-S", source])
+        command.append(host)
+        return command
 
     if system == MACOS:
-        if family == 6:
-            return ["ping6", "-c", "1", host]
-        return ["ping", "-c", "1", host]
+        command = ["ping6" if family == 6 else "ping", "-c", "1"]
+        if interface or source:
+            command.extend(["-I", interface or source or ""])
+        command.append(host)
+        return command
 
     wait_s = max(1, int(math.ceil(timeout)))
-    return ["ping", family_flag, "-c", "1", "-W", str(wait_s), host]
+    command = ["ping", family_flag, "-c", "1", "-W", str(wait_s)]
+    if interface or source:
+        command.extend(["-I", interface or source or ""])
+    command.append(host)
+    return command
 
 
 def _classify_return(system: str, output: str) -> str:
@@ -81,6 +98,14 @@ def _classify_return(system: str, output: str) -> str:
         return "permission"
     if "requires root" in text or "not permitted" in text or "отказано" in text:
         return "permission"
+    if (
+        "could not find host" in text
+        or "name or service not known" in text
+        or "unknown host" in text
+        or "temporary failure in name resolution" in text
+        or "не удается найти узел" in text
+    ):
+        return "dns_failed"
     if "unreachable" in text or "недоступен" in text or "network is down" in text:
         return "unreachable"
     if "bad" in text and ("option" in text or "parameter" in text):
@@ -88,9 +113,18 @@ def _classify_return(system: str, output: str) -> str:
     return "timeout"
 
 
-def ping(host: str, family: int, timeout: float, system: Optional[str] = None) -> PingOutcome:
+def ping(
+    host: str,
+    family: int,
+    timeout: float,
+    system: Optional[str] = None,
+    interface: Optional[str] = None,
+    source: Optional[str] = None,
+) -> PingOutcome:
     system = system or os_name()
-    command = ping_command(host, family, timeout, system=system)
+    command = ping_command(
+        host, family, timeout, system=system, interface=interface, source=source
+    )
     started = time.perf_counter()
     env = None
     if system != WINDOWS:

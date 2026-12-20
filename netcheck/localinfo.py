@@ -10,6 +10,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from .models import LocalInfo
 from .platforms import LINUX, MACOS, TERMUX, WINDOWS, os_name
 
+
+def _interface_index(name: str) -> int:
+    try:
+        return int(socket.if_nametoindex(name))
+    except (OSError, AttributeError):
+        return 0
+
 AF_INET = 2
 AF_INET6 = 23
 AF_UNSPEC = 0
@@ -115,7 +122,8 @@ class _ADAPTER_ADDRESSES(ctypes.Structure):
 
 
 _ADAPTER_ADDRESSES._fields_ = [
-    ("Alignment", ctypes.c_ulonglong),
+    ("Length", ctypes.c_ulong),
+    ("IfIndex", ctypes.c_ulong),
     ("Next", ctypes.POINTER(_ADAPTER_ADDRESSES)),
     ("AdapterName", ctypes.c_char_p),
     ("FirstUnicastAddress", ctypes.POINTER(_UNICAST_ADDRESS)),
@@ -244,6 +252,7 @@ def _collect_windows() -> Optional[LocalInfo]:
                 interfaces.append(
                     {
                         "name": name,
+                        "index": int(item.IfIndex),
                         "up": True,
                         "mtu": int(item.Mtu),
                         "ipv4": ipv4,
@@ -310,6 +319,7 @@ def _linux_interfaces_ip() -> Optional[List[Dict[str, Any]]]:
         interfaces.append(
             {
                 "name": name,
+                "index": int(entry.get("ifindex") or 0),
                 "up": bool(up_flag),
                 "mtu": int(entry.get("mtu") or 0),
                 "ipv4": ipv4,
@@ -335,7 +345,16 @@ def _linux_fallback_interfaces() -> List[Dict[str, Any]]:
                 except (ValueError, OSError):
                     continue
                 entry = by_name.setdefault(
-                    name, {"name": name, "up": True, "mtu": 0, "ipv4": [], "ipv6": [], "gateways": []}
+                    name,
+                    {
+                        "name": name,
+                        "index": _interface_index(name),
+                        "up": True,
+                        "mtu": 0,
+                        "ipv4": [],
+                        "ipv6": [],
+                        "gateways": [],
+                    },
                 )
                 parsed = _parse_ip(address)
                 entry["ipv6"].append(
@@ -454,6 +473,7 @@ def _macos_interfaces() -> List[Dict[str, Any]]:
                 continue
             current = {
                 "name": name,
+                "index": _interface_index(name),
                 "up": "UP" in flags.split(","),
                 "mtu": int(header.group(3) or 0),
                 "ipv4": [],

@@ -108,7 +108,7 @@ class CheckStunTests(unittest.TestCase):
     def test_fallback_server(self):
         calls = []
 
-        def query(host, port, family, timeout):
+        def query(host, port, family, timeout, bind=None):
             calls.append(host)
             if len(calls) == 1:
                 raise socket.timeout("timed out")
